@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kira Launcher</string>
+    <string name="auth_welcome_title">Kira Launcher</string>
+    <string name="auth_welcome_subtitle">Không gian Anime × Material 3 You mượt mà, rực rỡ và đồng bộ đám mây trên mọi thiết bị Android 14+</string>
+    <string name="auth_google_button">Đăng nhập với Google</string>
+    <string name="auth_sync_badge">Đồng bộ Preset, Widget &amp; Két riêng tư an toàn</string>
+    <string name="drawer_title">Ứng dụng</string>
+    <string name="drawer_search_hint">Tìm nhanh ứng dụng…</string>
+    <string name="spotlight_hint">Tìm app, tính 250*4, đổi 10 km to mi…</string>
+    <string name="presets_title">Studio Preset 1 Chạm</string>
+    <string name="customizer_title">Tùy biến Kira</string>
+    <string name="vault_title">Két Riêng Tư</string>
+    <string name="set_default_launcher">Đặt làm Launcher mặc định</string>
+    <string name="sign_out">Đăng xuất tài khoản</string>
+</resources>

@@ -1,0 +1,445 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.model.DarkModeOption
+import com.example.model.GestureAction
+import com.example.model.IconShapeStyle
+import com.example.model.LauncherConfig
+import com.example.model.MascotMoodStyle
+import com.example.model.ThemeStyle
+import com.example.model.WidgetType
+import com.example.ui.GestureSlot
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun CustomizerScreen(
+    config: LauncherConfig,
+    userEmail: String?,
+    onDismiss: () -> Unit,
+    onOpenHomeSettings: () -> Unit,
+    onThemeStyleChange: (ThemeStyle) -> Unit,
+    onDarkModeChange: (DarkModeOption) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+    onWallpaperChange: (String) -> Unit,
+    onCustomWallpaperPicked: (String) -> Unit,
+    onGridChange: (Int, Int) -> Unit,
+    onIconShapeChange: (IconShapeStyle) -> Unit,
+    onIconScaleChange: (Float) -> Unit,
+    onShowLabelsChange: (Boolean) -> Unit,
+    onGlassAlphaChange: (Float) -> Unit,
+    onToggleWidget: (String) -> Unit,
+    onToggleMascot: (Boolean) -> Unit,
+    onMascotMoodChange: (MascotMoodStyle) -> Unit,
+    onGestureChange: (GestureSlot, GestureAction) -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(onBack = onDismiss)
+    val context = LocalContext.current
+
+    // Zero-permission Android Photo Picker per Google Play policy
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            onCustomWallpaperPicked(uri.toString())
+        }
+    }
+
+    Scaffold(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("customizer_screen"),
+        topBar = {
+            TopAppBar(
+                title = { Text("Tùy biến Kira Launcher", style = MaterialTheme.typography.titleLarge) },
+                navigationIcon = {
+                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("customizer_back_btn")) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Quay lại")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Default Home Launcher Banner
+            item("default_home") {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Đặt làm Launcher mặc định",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                "Biến Kira thành màn hình chính Android 14+ chỉ với 1 chạm",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Button(
+                            onClick = onOpenHomeSettings,
+                            modifier = Modifier.testTag("set_default_home_btn")
+                        ) {
+                            Icon(Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Thiết lập")
+                        }
+                    }
+                }
+            }
+
+            // Palette & Material You Section
+            item("theme_section") {
+                SettingsCard(title = "Bảng màu Anime & Material 3 You") {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ThemeStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = config.resolvedThemeStyle() == style,
+                                onClick = { onThemeStyleChange(style) },
+                                label = { Text(style.displayName) },
+                                modifier = Modifier.testTag("theme_chip_${style.name}")
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Chế độ Sáng / Tối", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DarkModeOption.entries.forEach { option ->
+                            FilterChip(
+                                selected = config.resolvedDarkMode() == option,
+                                onClick = { onDarkModeChange(option) },
+                                label = { Text(option.displayName) }
+                            )
+                        }
+                    }
+                    SwitchRow(
+                        title = "Material You Dynamic Color",
+                        subtitle = "Tự động lấy màu từ hình nền hệ thống Android 12–16",
+                        checked = config.useDynamicColor,
+                        onCheckedChange = onDynamicColorChange
+                    )
+                }
+            }
+
+            // Wallpaper & Glass Section
+            item("wallpaper_section") {
+                SettingsCard(title = "Hình nền & Độ trong suốt Kính") {
+                    val wallpapers = listOf(
+                        "sakura" to "Sakura Sky",
+                        "cyber" to "Cyber Tokyo",
+                        "matcha" to "Matcha Cozy",
+                        "starlight_aurora" to "Starlight",
+                        "sunset_shrine" to "Sunset",
+                        "material_mesh" to "Material Mesh"
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        wallpapers.forEach { (id, name) ->
+                            FilterChip(
+                                selected = config.wallpaperId == id,
+                                onClick = { onWallpaperChange(id) },
+                                label = { Text(name) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pick_custom_wallpaper_btn")
+                    ) {
+                        Icon(Icons.Rounded.Image, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Chọn ảnh nền từ Thư viện (Photo Picker)")
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Độ đục nền kính Widget & Dock: ${(config.glassBlurAlpha * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Slider(
+                        value = config.glassBlurAlpha.toFloat().coerceIn(0.25f, 0.95f),
+                        onValueChange = onGlassAlphaChange,
+                        valueRange = 0.25f..0.95f
+                    )
+                }
+            }
+
+            // Grid & Icon Style Section
+            item("grid_section") {
+                SettingsCard(title = "Lưới màn hình & Kiểu Biểu tượng") {
+                    Text("Số cột lưới", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(4, 5).forEach { cols ->
+                            FilterChip(
+                                selected = config.gridColumns == cols,
+                                onClick = { onGridChange(cols, config.gridRows) },
+                                label = { Text("$cols cột") }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Hình dạng biểu tượng", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IconShapeStyle.entries.forEach { shape ->
+                            FilterChip(
+                                selected = config.resolvedIconShape() == shape,
+                                onClick = { onIconShapeChange(shape) },
+                                label = { Text(shape.displayName) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Kích thước icon: ${(config.iconScale * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Slider(
+                        value = config.iconScale.toFloat().coerceIn(0.8f, 1.3f),
+                        onValueChange = onIconScaleChange,
+                        valueRange = 0.8f..1.3f
+                    )
+                    SwitchRow(
+                        title = "Hiển thị tên ứng dụng trên màn hình chính",
+                        subtitle = "Tắt để giao diện cực gọn gàng kiểu tối giản",
+                        checked = config.showLabels,
+                        onCheckedChange = onShowLabelsChange
+                    )
+                }
+            }
+
+            // Built-in Anime Widgets Section
+            item("widgets_section") {
+                SettingsCard(title = "Bộ Widget Anime + Material You") {
+                    WidgetType.entries.forEach { widget ->
+                        SwitchRow(
+                            title = widget.displayName,
+                            subtitle = widget.description,
+                            checked = widget.id in config.enabledWidgets,
+                            onCheckedChange = { onToggleWidget(widget.id) }
+                        )
+                    }
+                }
+            }
+
+            // Interactive Mascot Section
+            item("mascot_section") {
+                SettingsCard(title = "Nhân vật Mascot Kira-chan") {
+                    SwitchRow(
+                        title = "Hiện Kira-chan trên màn hình chính",
+                        subtitle = "Chạm để trò chuyện, kéo thả để đặt vị trí yêu thích",
+                        checked = config.mascotEnabled,
+                        onCheckedChange = onToggleMascot
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Tính cách lời thoại", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MascotMoodStyle.entries.forEach { mood ->
+                            FilterChip(
+                                selected = config.resolvedMascotMood() == mood,
+                                onClick = { onMascotMoodChange(mood) },
+                                label = { Text(mood.displayName) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Smart Gestures Section
+            item("gestures_section") {
+                SettingsCard(title = "Cử chỉ thông minh trên màn hình chính") {
+                    GesturePickerRow("Vuốt lên", config.resolvedSwipeUp()) {
+                        onGestureChange(GestureSlot.SWIPE_UP, it)
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    GesturePickerRow("Vuốt xuống", config.resolvedSwipeDown()) {
+                        onGestureChange(GestureSlot.SWIPE_DOWN, it)
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    GesturePickerRow("Chạm đúp vùng trống", config.resolvedDoubleTap()) {
+                        onGestureChange(GestureSlot.DOUBLE_TAP, it)
+                    }
+                }
+            }
+
+            // Account & Cloud Sync Section
+            item("account_section") {
+                SettingsCard(title = "Tài khoản & Đồng bộ Đám mây") {
+                    Text(
+                        text = userEmail ?: "Đã đăng nhập tài khoản Google",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sign_out_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Đăng xuất tài khoản Google")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GesturePickerRow(
+    label: String,
+    selected: GestureAction,
+    onSelected: (GestureAction) -> Unit
+) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            GestureAction.entries.forEach { action ->
+                FilterChip(
+                    selected = selected == action,
+                    onClick = { onSelected(action) },
+                    label = { Text(action.displayName, style = MaterialTheme.typography.labelSmall) }
+                )
+            }
+        }
+    }
+}

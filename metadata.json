@@ -1,0 +1,6 @@
+{
+  "name": "Kira Launcher",
+  "description": "Anime & Material 3 You premium Android 14+ home launcher with 1-tap presets, custom widgets, Spotlight search, interactive mascot, private app vault, and Google cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

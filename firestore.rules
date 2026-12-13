@@ -1,0 +1,232 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidThemeStyle(val) {
+      return val is string && val in ['SAKURA', 'CYBER_NEON', 'MATCHA', 'STARLIGHT', 'SUNSET', 'MATERIAL_YOU'];
+    }
+
+    function isValidDarkMode(val) {
+      return val is string && val in ['SYSTEM', 'LIGHT', 'DARK'];
+    }
+
+    function isValidIconShape(val) {
+      return val is string && val in ['SQUIRCLE', 'CIRCLE', 'ROUNDED_SQUARE', 'TEARDROP', 'FLOWER'];
+    }
+
+    function isValidMascotMood(val) {
+      return val is string && val in ['CHEERFUL', 'COZY', 'CYBER', 'ZEN'];
+    }
+
+    function isValidGestureAction(val) {
+      return val is string && val in ['OPEN_DRAWER', 'OPEN_SPOTLIGHT', 'OPEN_PRESETS', 'OPEN_VAULT', 'TOGGLE_MINIMAL'];
+    }
+
+    function isValidAccentTag(val) {
+      return val is string && val in ['SAKURA', 'SORA', 'GOLD', 'MATCHA'];
+    }
+
+    function isValidStringList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is string);
+    }
+
+    function isValidLauncherConfig(data, userId) {
+      return data.userId == userId &&
+             data.activePresetId is string && data.activePresetId.size() >= 1 && data.activePresetId.size() <= 64 &&
+             isValidThemeStyle(data.themeStyle) &&
+             isValidDarkMode(data.darkMode) &&
+             data.useDynamicColor is bool &&
+             data.gridColumns is int && data.gridColumns >= 4 && data.gridColumns <= 5 &&
+             data.gridRows is int && data.gridRows >= 4 && data.gridRows <= 7 &&
+             isValidIconShape(data.iconShape) &&
+             data.iconScale is number && data.iconScale >= 0.8 && data.iconScale <= 1.3 &&
+             data.showLabels is bool &&
+             data.glassBlurAlpha is number && data.glassBlurAlpha >= 0.1 && data.glassBlurAlpha <= 0.95 &&
+             data.wallpaperId is string && data.wallpaperId.size() >= 1 && data.wallpaperId.size() <= 500 &&
+             data.customWallpaperUri is string && data.customWallpaperUri.size() <= 500 &&
+             isValidStringList(data.dockPackages, 5) &&
+             isValidStringList(data.pinnedHomePackages, 40) &&
+             isValidStringList(data.enabledWidgets, 10) &&
+             data.mascotEnabled is bool &&
+             isValidMascotMood(data.mascotMoodStyle) &&
+             data.mascotPosX is number && data.mascotPosX >= 0.0 && data.mascotPosX <= 1.0 &&
+             data.mascotPosY is number && data.mascotPosY >= 0.0 && data.mascotPosY <= 1.0 &&
+             isValidGestureAction(data.swipeUpAction) &&
+             isValidGestureAction(data.swipeDownAction) &&
+             isValidGestureAction(data.doubleTapAction) &&
+             data.vaultPinHash is string && data.vaultPinHash.size() <= 128 &&
+             data.vaultSalt is string && data.vaultSalt.size() <= 64 &&
+             isValidStringList(data.hiddenPackages, 60) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserPreset(data, userId) {
+      return data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 48 &&
+             data.tagline is string && data.tagline.size() <= 100 &&
+             isValidThemeStyle(data.themeStyle) &&
+             isValidDarkMode(data.darkMode) &&
+             data.useDynamicColor is bool &&
+             data.gridColumns is int && data.gridColumns >= 4 && data.gridColumns <= 5 &&
+             data.gridRows is int && data.gridRows >= 4 && data.gridRows <= 7 &&
+             isValidIconShape(data.iconShape) &&
+             data.iconScale is number && data.iconScale >= 0.8 && data.iconScale <= 1.3 &&
+             data.showLabels is bool &&
+             data.glassBlurAlpha is number && data.glassBlurAlpha >= 0.1 && data.glassBlurAlpha <= 0.95 &&
+             data.wallpaperId is string && data.wallpaperId.size() >= 1 && data.wallpaperId.size() <= 500 &&
+             isValidStringList(data.enabledWidgets, 10) &&
+             data.mascotEnabled is bool &&
+             isValidMascotMood(data.mascotMoodStyle) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidQuickNote(data, userId) {
+      return data.userId == userId &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 160 &&
+             data.completed is bool &&
+             isValidAccentTag(data.accentTag) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/launcherConfig/{configId} {
+      allow get: if isOwner(userId) && isValidId(configId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'activePresetId', 'themeStyle', 'darkMode', 'useDynamicColor',
+                         'gridColumns', 'gridRows', 'iconShape', 'iconScale', 'showLabels',
+                         'glassBlurAlpha', 'wallpaperId', 'customWallpaperUri', 'dockPackages',
+                         'pinnedHomePackages', 'enabledWidgets', 'mascotEnabled', 'mascotMoodStyle',
+                         'mascotPosX', 'mascotPosY', 'swipeUpAction', 'swipeDownAction',
+                         'doubleTapAction', 'vaultPinHash', 'vaultSalt', 'hiddenPackages',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'activePresetId', 'themeStyle', 'darkMode', 'useDynamicColor',
+                         'gridColumns', 'gridRows', 'iconShape', 'iconScale', 'showLabels',
+                         'glassBlurAlpha', 'wallpaperId', 'customWallpaperUri', 'dockPackages',
+                         'pinnedHomePackages', 'enabledWidgets', 'mascotEnabled', 'mascotMoodStyle',
+                         'mascotPosX', 'mascotPosY', 'swipeUpAction', 'swipeDownAction',
+                         'doubleTapAction', 'vaultPinHash', 'vaultSalt', 'hiddenPackages',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLauncherConfig(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       isValidLauncherConfig(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Update theme, layout, wallpaper, widgets, mascot, gestures, or vault
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'activePresetId', 'themeStyle', 'darkMode', 'useDynamicColor',
+                           'gridColumns', 'gridRows', 'iconShape', 'iconScale', 'showLabels',
+                           'glassBlurAlpha', 'wallpaperId', 'customWallpaperUri', 'dockPackages',
+                           'pinnedHomePackages', 'enabledWidgets', 'mascotEnabled', 'mascotMoodStyle',
+                           'mascotPosX', 'mascotPosY', 'swipeUpAction', 'swipeDownAction',
+                           'doubleTapAction', 'vaultPinHash', 'vaultSalt', 'hiddenPackages',
+                           'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(configId);
+    }
+
+    match /users/{userId}/presets/{presetId} {
+      allow get: if isOwner(userId) && isValidId(presetId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(presetId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'tagline', 'themeStyle', 'darkMode', 'useDynamicColor',
+                         'gridColumns', 'gridRows', 'iconShape', 'iconScale', 'showLabels',
+                         'glassBlurAlpha', 'wallpaperId', 'enabledWidgets', 'mascotEnabled',
+                         'mascotMoodStyle', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'tagline', 'themeStyle', 'darkMode', 'useDynamicColor',
+                         'gridColumns', 'gridRows', 'iconShape', 'iconScale', 'showLabels',
+                         'glassBlurAlpha', 'wallpaperId', 'enabledWidgets', 'mascotEnabled',
+                         'mascotMoodStyle', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserPreset(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(presetId) &&
+                       isValidUserPreset(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Edit preset metadata or configuration snapshot
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'tagline', 'themeStyle', 'darkMode', 'useDynamicColor',
+                           'gridColumns', 'gridRows', 'iconShape', 'iconScale', 'showLabels',
+                           'glassBlurAlpha', 'wallpaperId', 'enabledWidgets', 'mascotEnabled',
+                           'mascotMoodStyle', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(presetId);
+    }
+
+    match /users/{userId}/quickNotes/{noteId} {
+      allow get: if isOwner(userId) && isValidId(noteId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(noteId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'content', 'completed', 'accentTag', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'content', 'completed', 'accentTag', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidQuickNote(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(noteId) &&
+                       isValidQuickNote(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Toggle completion or edit note content/tag
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'content', 'completed', 'accentTag', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(noteId);
+    }
+  }
+}
