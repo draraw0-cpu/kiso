@@ -1,7 +1,6 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
     }
@@ -27,7 +26,7 @@ service cloud.firestore {
     }
 
     function isValidThemeStyle(val) {
-      return val is string && val in ['SAKURA', 'CYBER_NEON', 'MATCHA', 'STARLIGHT', 'SUNSET', 'MATERIAL_YOU'];
+      return val is string && val in ['SAKURA', 'CYBER_NEON', 'MATCHA', 'STARLIGHT', 'SUNSET', 'MATERIAL_YOU', 'GAMING_MECHA', 'OCEAN_SORA'];
     }
 
     function isValidDarkMode(val) {
@@ -43,11 +42,15 @@ service cloud.firestore {
     }
 
     function isValidGestureAction(val) {
-      return val is string && val in ['OPEN_DRAWER', 'OPEN_SPOTLIGHT', 'OPEN_PRESETS', 'OPEN_VAULT', 'TOGGLE_MINIMAL'];
+      return val is string && val in ['OPEN_DRAWER', 'OPEN_SPOTLIGHT', 'OPEN_PRESETS', 'OPEN_VAULT', 'TOGGLE_MINIMAL', 'OPEN_GAMESPACE'];
     }
 
     function isValidAccentTag(val) {
       return val is string && val in ['SAKURA', 'SORA', 'GOLD', 'MATCHA'];
+    }
+
+    function isValidGameProfile(val) {
+      return val is string && val in ['BALANCED', 'PRO_GAMER', 'BATTERY_SAVER'];
     }
 
     function isValidStringList(val, maxLen) {
@@ -81,6 +84,9 @@ service cloud.firestore {
              data.vaultPinHash is string && data.vaultPinHash.size() <= 128 &&
              data.vaultSalt is string && data.vaultSalt.size() <= 64 &&
              isValidStringList(data.hiddenPackages, 60) &&
+             (!('gamePackages' in data) || isValidStringList(data.gamePackages, 40)) &&
+             (!('gameProfile' in data) || isValidGameProfile(data.gameProfile)) &&
+             (!('recentPackages' in data) || isValidStringList(data.recentPackages, 10)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -115,6 +121,15 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidAppFolder(data, userId) {
+      return data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 32 &&
+             isValidAccentTag(data.accentTag) &&
+             isValidStringList(data.packages, 24) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId}/launcherConfig/{configId} {
       allow get: if isOwner(userId) && isValidId(configId);
       allow list: if isOwner(userId);
@@ -137,6 +152,7 @@ service cloud.firestore {
                          'pinnedHomePackages', 'enabledWidgets', 'mascotEnabled', 'mascotMoodStyle',
                          'mascotPosX', 'mascotPosY', 'swipeUpAction', 'swipeDownAction',
                          'doubleTapAction', 'vaultPinHash', 'vaultSalt', 'hiddenPackages',
+                         'gamePackages', 'gameProfile', 'recentPackages',
                          'createdAt', 'updatedAt'
                        ]) &&
                        isValidLauncherConfig(incoming(), userId);
@@ -147,7 +163,6 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Action: Update theme, layout, wallpaper, widgets, mascot, gestures, or vault
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'activePresetId', 'themeStyle', 'darkMode', 'useDynamicColor',
                            'gridColumns', 'gridRows', 'iconShape', 'iconScale', 'showLabels',
@@ -155,6 +170,7 @@ service cloud.firestore {
                            'pinnedHomePackages', 'enabledWidgets', 'mascotEnabled', 'mascotMoodStyle',
                            'mascotPosX', 'mascotPosY', 'swipeUpAction', 'swipeDownAction',
                            'doubleTapAction', 'vaultPinHash', 'vaultSalt', 'hiddenPackages',
+                           'gamePackages', 'gameProfile', 'recentPackages',
                            'updatedAt'
                          ])
                        );
@@ -188,7 +204,6 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Action: Edit preset metadata or configuration snapshot
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'name', 'tagline', 'themeStyle', 'darkMode', 'useDynamicColor',
                            'gridColumns', 'gridRows', 'iconShape', 'iconScale', 'showLabels',
@@ -220,13 +235,40 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Action: Toggle completion or edit note content/tag
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'content', 'completed', 'accentTag', 'updatedAt'
                          ])
                        );
 
       allow delete: if isOwner(userId) && isValidId(noteId);
+    }
+
+    match /users/{userId}/folders/{folderId} {
+      allow get: if isOwner(userId) && isValidId(folderId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(folderId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'accentTag', 'packages', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'accentTag', 'packages', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidAppFolder(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(folderId) &&
+                       isValidAppFolder(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'accentTag', 'packages', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(folderId);
     }
   }
 }

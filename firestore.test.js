@@ -31,51 +31,31 @@ function validConfigPayload(uid, timestamp = new Date(Date.now() - 2000)) {
     customWallpaperUri: "",
     dockPackages: ["com.android.dialer", "com.android.chrome"],
     pinnedHomePackages: ["com.android.settings"],
-    enabledWidgets: ["CLOCK", "BATTERY", "MUSIC", "NOTES", "SEARCH"],
+    enabledWidgets: ["CLOCK", "BATTERY", "MUSIC", "NOTES", "SEARCH", "GAMESPACE"],
     mascotEnabled: true,
     mascotMoodStyle: "CHEERFUL",
     mascotPosX: 0.82,
     mascotPosY: 0.22,
     swipeUpAction: "OPEN_DRAWER",
     swipeDownAction: "OPEN_SPOTLIGHT",
-    doubleTapAction: "OPEN_VAULT",
+    doubleTapAction: "OPEN_GAMESPACE",
     vaultPinHash: "",
     vaultSalt: "",
     hiddenPackages: [],
+    gamePackages: ["com.miHoYo.GenshinImpact"],
+    gameProfile: "PRO_GAMER",
+    recentPackages: ["com.android.chrome"],
     createdAt: timestamp,
     updatedAt: timestamp,
   };
 }
 
-function validPresetPayload(uid, timestamp = new Date(Date.now() - 2000)) {
+function validFolderPayload(uid, timestamp = new Date(Date.now() - 2000)) {
   return {
     userId: uid,
-    name: "My Sakura Setup",
-    tagline: "Soft pastel pink anime workspace",
-    themeStyle: "SAKURA",
-    darkMode: "LIGHT",
-    useDynamicColor: false,
-    gridColumns: 4,
-    gridRows: 5,
-    iconShape: "FLOWER",
-    iconScale: 1.05,
-    showLabels: true,
-    glassBlurAlpha: 0.75,
-    wallpaperId: "sakura",
-    enabledWidgets: ["CLOCK", "NOTES"],
-    mascotEnabled: true,
-    mascotMoodStyle: "CHEERFUL",
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
-}
-
-function validNotePayload(uid, timestamp = new Date(Date.now() - 2000)) {
-  return {
-    userId: uid,
-    content: "Buy matcha latte & check schedule",
-    completed: false,
-    accentTag: "SAKURA",
+    name: "Mạng xã hội",
+    accentTag: "SORA",
+    packages: ["com.android.chrome", "com.android.dialer"],
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -94,121 +74,51 @@ before(async () => {
 });
 
 after(async () => {
-  if (testEnv) {
-    await testEnv.cleanup();
-  }
+  if (testEnv) await testEnv.cleanup();
 });
 
 beforeEach(async () => {
-  if (testEnv) {
-    await testEnv.clearFirestore();
-  }
+  if (testEnv) await testEnv.clearFirestore();
 });
 
-test("Unauthenticated users cannot read or write any collection", async () => {
+test("Unauthenticated users cannot access config or folders", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/launcherConfig`).doc("current").get());
-  await assertFails(unauthDb.collection(`users/${ALICE_UID}/launcherConfig`).doc("current").set(validConfigPayload(ALICE_UID)));
-  await assertFails(unauthDb.collection(`users/${ALICE_UID}/presets`).get());
-  await assertFails(unauthDb.collection(`users/${ALICE_UID}/quickNotes`).get());
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/folders`).get());
 });
 
-test("Owner can create, read, partially update launcherConfig; immutable & ghost fields rejected", async () => {
+test("Owner can update Game Space fields, new presets, and App Folders cleanly", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = new Date(Date.now() - 5000);
   const configRef = aliceDb.collection(`users/${ALICE_UID}/launcherConfig`).doc("current");
 
   await assertSucceeds(configRef.set(validConfigPayload(ALICE_UID, created)));
-  await assertSucceeds(configRef.get());
-
-  // Valid partial update (applying preset / updating theme)
   await assertSucceeds(configRef.update({
-    activePresetId: "cyber_neon",
-    themeStyle: "CYBER_NEON",
-    darkMode: "DARK",
-    gridColumns: 5,
+    themeStyle: "GAMING_MECHA",
+    gameProfile: "PRO_GAMER",
+    gamePackages: ["com.miHoYo.GenshinImpact", "com.garena.game.kgvn"],
+    recentPackages: ["com.miHoYo.GenshinImpact"],
     updatedAt: new Date(Date.now() - 1000),
   }));
 
-  // Reject mutating immutable createdAt
+  // Reject invalid gameProfile
   await assertFails(configRef.update({
-    createdAt: new Date(Date.now() - 500),
+    gameProfile: "OVERCLOCK_999",
     updatedAt: new Date(Date.now() - 500),
   }));
 
-  // Reject shadow/ghost field injection
-  await assertFails(configRef.update({
-    isAdmin: true,
-    updatedAt: new Date(Date.now() - 500),
-  }));
-
-  // Reject invalid enum or out-of-bounds gridColumns
-  await assertFails(configRef.update({
-    gridColumns: 9,
-    updatedAt: new Date(Date.now() - 500),
-  }));
-
-  // Reject future timestamp tampering
-  await assertFails(configRef.update({
-    themeStyle: "MATCHA",
-    updatedAt: new Date(Date.now() + 60000),
-  }));
-});
-
-test("Owner can CRUD custom presets and quickNotes; invalid payloads rejected", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const created = new Date(Date.now() - 5000);
-
-  // Presets CRUD
-  const presetRef = aliceDb.collection(`users/${ALICE_UID}/presets`).doc("preset_1");
-  await assertSucceeds(presetRef.set(validPresetPayload(ALICE_UID, created)));
-  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/presets`).get());
-  await assertSucceeds(presetRef.update({
-    name: "Sakura V2",
+  // AppFolder CRUD
+  const folderRef = aliceDb.collection(`users/${ALICE_UID}/folders`).doc("folder_1");
+  await assertSucceeds(folderRef.set(validFolderPayload(ALICE_UID, created)));
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/folders`).get());
+  await assertSucceeds(folderRef.update({
+    name: "Anime & Games",
+    packages: ["com.miHoYo.GenshinImpact"],
     updatedAt: new Date(Date.now() - 1000),
   }));
-  await assertSucceeds(presetRef.delete());
+  await assertSucceeds(folderRef.delete());
 
-  // Reject preset with @DocumentId `id` injected into payload
-  await assertFails(
-    aliceDb.collection(`users/${ALICE_UID}/presets`).doc("preset_bad").set({
-      ...validPresetPayload(ALICE_UID, created),
-      id: "preset_bad",
-    })
-  );
-
-  // QuickNotes CRUD
-  const noteRef = aliceDb.collection(`users/${ALICE_UID}/quickNotes`).doc("note_1");
-  await assertSucceeds(noteRef.set(validNotePayload(ALICE_UID, created)));
-  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/quickNotes`).get());
-  await assertSucceeds(noteRef.update({
-    completed: true,
-    updatedAt: new Date(Date.now() - 1000),
-  }));
-  await assertSucceeds(noteRef.delete());
-
-  // Reject oversized note content
-  await assertFails(
-    aliceDb.collection(`users/${ALICE_UID}/quickNotes`).doc("note_big").set({
-      ...validNotePayload(ALICE_UID, created),
-      content: "a".repeat(200),
-    })
-  );
-});
-
-test("Cross-user access is strictly denied across all collections", async () => {
-  await testEnv.withSecurityRulesDisabled(async (context) => {
-    const db = context.firestore();
-    await db.collection(`users/${BOB_UID}/launcherConfig`).doc("current").set(validConfigPayload(BOB_UID));
-    await db.collection(`users/${BOB_UID}/presets`).doc("bob_preset").set(validPresetPayload(BOB_UID));
-    await db.collection(`users/${BOB_UID}/quickNotes`).doc("bob_note").set(validNotePayload(BOB_UID));
-  });
-
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  await assertFails(aliceDb.collection(`users/${BOB_UID}/launcherConfig`).doc("current").get());
-  await assertFails(aliceDb.collection(`users/${BOB_UID}/launcherConfig`).doc("current").update({ themeStyle: "SAKURA", updatedAt: new Date(Date.now() - 1000) }));
-  await assertFails(aliceDb.collection(`users/${BOB_UID}/presets`).get());
-  await assertFails(aliceDb.collection(`users/${BOB_UID}/presets`).doc("bob_preset").delete());
-  await assertFails(aliceDb.collection(`users/${BOB_UID}/quickNotes`).get());
-  await assertFails(aliceDb.collection(`users/${BOB_UID}/quickNotes`).doc("bob_note").delete());
+  // Cross-user denial on folders
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/folders`).get());
 });

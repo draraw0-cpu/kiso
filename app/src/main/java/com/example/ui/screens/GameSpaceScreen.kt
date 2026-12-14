@@ -1,0 +1,654 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.model.DeviceTelemetry
+import com.example.model.GameProfile
+import com.example.model.InstalledAppInfo
+import com.example.model.LauncherConfig
+import kotlin.math.roundToInt
+
+@Composable
+fun GameSpaceScreen(
+    config: LauncherConfig,
+    telemetry: DeviceTelemetry,
+    gameApps: List<InstalledAppInfo>,
+    allVisibleApps: List<InstalledAppInfo>,
+    boostInProgress: Boolean,
+    onSelectProfile: (GameProfile) -> Unit,
+    onBoostMemory: () -> Unit,
+    onLaunchGame: (String) -> Unit,
+    onAddGame: (String) -> Unit,
+    onRemoveGame: (String) -> Unit,
+    onOpenDndSettings: () -> Unit,
+    onOpenDisplaySettings: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(onBack = onClose)
+
+    val activeProfile = config.resolvedGameProfile()
+    val manualGameSet = remember(config.gamePackages) { config.gamePackages.toSet() }
+    var showAddGameDialog by remember { mutableStateOf(false) }
+
+    val hudBg = Brush.verticalGradient(
+        listOf(
+            Color(0xFF0A0A14),
+            Color(0xFF141129),
+            Color(0xFF0C0E1B)
+        )
+    )
+    val accentRed = Color(0xFFFF3864)
+    val accentCyan = Color(0xFF2CEAA3)
+    val accentGold = Color(0xFFFFC857)
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(hudBg)
+            .statusBarsPadding()
+            .testTag("gamespace_screen")
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Top HUD Header
+            item(key = "header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.linearGradient(listOf(accentRed, Color(0xFF8B5CF6)))
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SportsEsports,
+                                contentDescription = "Không gian Trò chơi",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Kira Game Space",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "${gameApps.size} trò chơi • ${activeProfile.displayName}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accentCyan
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .testTag("gamespace_close_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Đóng Không gian Trò chơi",
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+
+            // Live Telemetry Dashboard (RAM / Temp / Hz / Battery)
+            item(key = "telemetry_hud") {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color(0xFF1A1B2E),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.2.dp,
+                            Brush.horizontalGradient(listOf(accentRed.copy(alpha = 0.6f), accentCyan.copy(alpha = 0.6f))),
+                            RoundedCornerShape(24.dp)
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            HudMetricGauge(
+                                label = "RAM",
+                                valueText = "${telemetry.ramUsedPercent}%",
+                                subText = "Trống ${telemetry.ramAvailableGb}GB",
+                                progress = telemetry.ramUsedPercent / 100f,
+                                accentColor = if (telemetry.ramUsedPercent > 82) accentRed else accentCyan,
+                                icon = Icons.Rounded.Memory
+                            )
+                            HudMetricGauge(
+                                label = "Nhiệt độ",
+                                valueText = "${telemetry.batteryTempC.roundToInt()}°C",
+                                subText = if (telemetry.batteryTempC >= 41f) "Hơi nóng" else "Mát mẻ",
+                                progress = ((telemetry.batteryTempC - 20f) / 35f).coerceIn(0.1f, 1f),
+                                accentColor = if (telemetry.batteryTempC >= 41f) accentRed else accentGold,
+                                icon = Icons.Rounded.Thermostat
+                            )
+                            HudMetricGauge(
+                                label = "Màn hình",
+                                valueText = "${telemetry.refreshRateHz}Hz",
+                                subText = "Pin ${telemetry.batteryPercent}%",
+                                progress = (telemetry.batteryPercent / 100f).coerceIn(0.05f, 1f),
+                                accentColor = Color(0xFF60A5FA),
+                                icon = if (telemetry.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.Speed
+                            )
+                        }
+
+                        // 1-Tap RAM Boost & Focus Actions
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = onBoostMemory,
+                                enabled = !boostInProgress,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = accentRed,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("gamespace_boost_btn")
+                            ) {
+                                if (boostInProgress) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Đang tối ưu…", fontWeight = FontWeight.Bold)
+                                } else {
+                                    Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Tối ưu RAM ngay", fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            FilledTonalIconButton(
+                                onClick = onOpenDndSettings,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("gamespace_dnd_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DoNotDisturbOn,
+                                    contentDescription = "Cài đặt Không làm phiền"
+                                )
+                            }
+
+                            FilledTonalIconButton(
+                                onClick = onOpenDisplaySettings,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("gamespace_display_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = "Tần số quét & Màn hình"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3 Performance Profiles
+            item(key = "profiles") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Chế độ hiệu năng & tập trung",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GameProfile.entries.forEach { profile ->
+                            val selected = profile == activeProfile
+                            val cardAccent = when (profile) {
+                                GameProfile.PRO_GAMER -> accentRed
+                                GameProfile.BALANCED -> accentCyan
+                                GameProfile.BATTERY_SAVER -> accentGold
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (selected) cardAccent.copy(alpha = 0.22f) else Color(0xFF1A1B2E),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(
+                                        width = if (selected) 1.6.dp else 1.dp,
+                                        color = if (selected) cardAccent else Color.White.copy(alpha = 0.12f),
+                                        shape = RoundedCornerShape(18.dp)
+                                    )
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable { onSelectProfile(profile) }
+                                    .testTag("game_profile_${profile.name}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = cardAccent.copy(alpha = 0.24f)
+                                    ) {
+                                        Text(
+                                            text = profile.badge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = cardAccent,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = profile.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = profile.description,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFB6BAD6),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Game Library Header
+            item(key = "library_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Thư viện Trò chơi (${gameApps.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    FilledTonalButton(
+                        onClick = { showAddGameDialog = true },
+                        modifier = Modifier.testTag("gamespace_add_game_btn")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Thêm game")
+                    }
+                }
+            }
+
+            if (gameApps.isEmpty()) {
+                item(key = "empty_games") {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color(0xFF1A1B2E),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SportsEsports,
+                                contentDescription = null,
+                                tint = accentCyan,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Text(
+                                text = "Chưa tìm thấy trò chơi nào",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Kira tự nhận diện trò chơi trên máy, hoặc bạn có thể chọn thủ công ứng dụng muốn thêm vào Game Space.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFB6BAD6)
+                            )
+                            OutlinedButton(
+                                onClick = { showAddGameDialog = true },
+                                modifier = Modifier.testTag("gamespace_empty_add_btn")
+                            ) {
+                                Text("Chọn trò chơi từ danh sách ứng dụng", color = Color.White)
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(gameApps, key = { it.packageName }) { game ->
+                    val isPinnedManually = game.packageName in manualGameSet
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0xFF1A1B2E),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { onLaunchGame(game.packageName) }
+                            .testTag("gamespace_card_${game.packageName}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF282A46))
+                                    .border(1.dp, accentCyan.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                            ) {
+                                if (game.icon != null) {
+                                    Image(
+                                        bitmap = game.icon,
+                                        contentDescription = game.label,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Text(
+                                        text = game.label.take(1).uppercase(),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = game.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isPinnedManually && !game.isDetectedGame) "Đã thêm thủ công • ${activeProfile.badge}" else "Tự động nhận diện • ${activeProfile.badge}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFA7ACC8)
+                                )
+                            }
+
+                            if (isPinnedManually) {
+                                IconButton(
+                                    onClick = { onRemoveGame(game.packageName) },
+                                    modifier = Modifier.testTag("gamespace_remove_${game.packageName}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Bỏ ghim game",
+                                        tint = Color(0xFFB6BAD6)
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = { onLaunchGame(game.packageName) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = accentCyan,
+                                    contentColor = Color(0xFF071A14)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.testTag("gamespace_play_${game.packageName}")
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text("Chơi", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddGameDialog) {
+        val candidateApps = remember(allVisibleApps, gameApps) {
+            val currentSet = gameApps.map { it.packageName }.toSet()
+            allVisibleApps.filterNot { it.packageName in currentSet }
+        }
+        AlertDialog(
+            onDismissRequest = { showAddGameDialog = false },
+            title = { Text("Thêm trò chơi vào Game Space") },
+            text = {
+                if (candidateApps.isEmpty()) {
+                    Text("Tất cả ứng dụng trên máy đã có trong Game Space.")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(candidateApps, key = { it.packageName }) { app ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onAddGame(app.packageName)
+                                        showAddGameDialog = false
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                ) {
+                                    if (app.icon != null) {
+                                        Image(
+                                            bitmap = app.icon,
+                                            contentDescription = app.label,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text(app.label.take(1).uppercase())
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = app.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Checkbox(
+                                    checked = false,
+                                    onCheckedChange = {
+                                        onAddGame(app.packageName)
+                                        showAddGameDialog = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAddGameDialog = false }) {
+                    Text("Đóng")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HudMetricGauge(
+    label: String,
+    valueText: String,
+    subText: String,
+    progress: Float,
+    accentColor: Color,
+    icon: ImageVector
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(72.dp)) {
+            Canvas(modifier = Modifier.size(72.dp)) {
+                val stroke = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                drawArc(
+                    color = Color.White.copy(alpha = 0.12f),
+                    startAngle = 135f,
+                    sweepAngle = 270f,
+                    useCenter = false,
+                    style = stroke
+                )
+                drawArc(
+                    color = accentColor,
+                    startAngle = 135f,
+                    sweepAngle = 270f * progress.coerceIn(0.05f, 1f),
+                    useCenter = false,
+                    style = stroke
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = accentColor,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White
+        )
+        Text(
+            text = subText,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFFA7ACC8)
+        )
+    }
+}

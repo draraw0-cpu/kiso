@@ -1,6 +1,7 @@
 package com.example.model
 
 import androidx.annotation.Keep
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
@@ -13,7 +14,9 @@ enum class ThemeStyle(val displayName: String, val subtitle: String) {
     MATCHA("Matcha Mochi", "Trà xanh ấm áp & kem dịu mắt"),
     STARLIGHT("Starlight Pastel", "Tím oải hương & ánh sao lấp lánh"),
     SUNSET("Sunset Shrine", "Hoàng hôn mùa thu & sắc son ấm"),
-    MATERIAL_YOU("Material You", "Tự động trích màu từ Android 14+")
+    MATERIAL_YOU("Material You", "Tự động trích màu từ Android 14+"),
+    GAMING_MECHA("Cyber Mecha", "Đỏ-tím gaming OLED & HUD sắc nét"),
+    OCEAN_SORA("Ocean Sora", "Xanh đại dương mùa hè trong trẻo")
 }
 
 enum class DarkModeOption(val displayName: String) {
@@ -42,15 +45,23 @@ enum class GestureAction(val displayName: String) {
     OPEN_SPOTLIGHT("Mở tìm kiếm Spotlight"),
     OPEN_PRESETS("Mở Studio Preset"),
     OPEN_VAULT("Mở Két riêng tư"),
+    OPEN_GAMESPACE("Mở Không gian Trò chơi"),
     TOGGLE_MINIMAL("Bật/Tắt chế độ gọn gàng")
+}
+
+enum class GameProfile(val displayName: String, val badge: String, val description: String) {
+    BALANCED("Cân bằng", "60-90Hz", "Mượt mà, tối ưu nhiệt độ & pin"),
+    PRO_GAMER("Hiệu năng Pro", "Max FPS", "Ẩn Mascot, ưu tiên tập trung & không làm phiền"),
+    BATTERY_SAVER("Tiết kiệm Pin", "Eco", "Giảm hiệu ứng động, kéo dài thời gian chơi")
 }
 
 enum class WidgetType(val id: String, val displayName: String, val description: String) {
     CLOCK("CLOCK", "Đồng hồ Anime", "Giờ, thứ ngày kiểu Nhật-Anh và lời chào"),
-    BATTERY("BATTERY", "Pin & Hệ thống", "Phần trăm pin, trạng thái sạc & phím tắt nhanh"),
+    SEARCH("SEARCH", "Thanh Spotlight", "Truy cập nhanh tìm kiếm, máy tính & lệnh"),
+    GAMESPACE("GAMESPACE", "Game Space Mini", "Vào nhanh game yêu thích + RAM & Nhiệt độ"),
+    BATTERY("BATTERY", "Pin & Hệ thống", "Phần trăm pin, nhiệt độ & phím tắt nhanh"),
     MUSIC("MUSIC", "Điều khiển Nhạc", "Phát/tạm dừng, chuyển bài tức thì"),
-    NOTES("NOTES", "Ghi chú Kira", "Danh sách việc cần nhớ đồng bộ đám mây"),
-    SEARCH("SEARCH", "Thanh Spotlight", "Truy cập nhanh tìm kiếm, máy tính & lệnh")
+    NOTES("NOTES", "Ghi chú Kira", "Danh sách việc cần nhớ đồng bộ đám mây")
 }
 
 enum class NoteAccentTag(val displayName: String) {
@@ -62,6 +73,7 @@ enum class NoteAccentTag(val displayName: String) {
 
 enum class AppCategory(val displayName: String) {
     ALL("Tất cả"),
+    GAMES("Trò chơi"),
     SOCIAL("Kết nối"),
     ENTERTAINMENT("Giải trí"),
     PRODUCTIVITY("Công việc"),
@@ -75,6 +87,7 @@ inline fun <reified T : Enum<T>> safeEnumValueOf(raw: String?, default: T): T {
 }
 
 @Keep
+@Immutable
 @IgnoreExtraProperties
 data class LauncherConfig(
     @DocumentId val id: String = "",
@@ -88,22 +101,25 @@ data class LauncherConfig(
     val iconShape: String = IconShapeStyle.SQUIRCLE.name,
     val iconScale: Double = 1.0,
     val showLabels: Boolean = true,
-    val glassBlurAlpha: Double = 0.72,
+    val glassBlurAlpha: Double = 0.78,
     val wallpaperId: String = "sakura",
     val customWallpaperUri: String = "",
     val dockPackages: List<String> = emptyList(),
     val pinnedHomePackages: List<String> = emptyList(),
-    val enabledWidgets: List<String> = listOf("CLOCK", "SEARCH", "BATTERY", "NOTES"),
+    val enabledWidgets: List<String> = listOf("CLOCK", "SEARCH", "GAMESPACE", "NOTES"),
     val mascotEnabled: Boolean = true,
     val mascotMoodStyle: String = MascotMoodStyle.CHEERFUL.name,
     val mascotPosX: Double = 0.80,
     val mascotPosY: Double = 0.24,
     val swipeUpAction: String = GestureAction.OPEN_DRAWER.name,
     val swipeDownAction: String = GestureAction.OPEN_SPOTLIGHT.name,
-    val doubleTapAction: String = GestureAction.OPEN_VAULT.name,
+    val doubleTapAction: String = GestureAction.OPEN_GAMESPACE.name,
     val vaultPinHash: String = "",
     val vaultSalt: String = "",
     val hiddenPackages: List<String> = emptyList(),
+    val gamePackages: List<String> = emptyList(),
+    val gameProfile: String = GameProfile.BALANCED.name,
+    val recentPackages: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -113,11 +129,13 @@ data class LauncherConfig(
     fun resolvedMascotMood(): MascotMoodStyle = safeEnumValueOf(mascotMoodStyle, MascotMoodStyle.CHEERFUL)
     fun resolvedSwipeUp(): GestureAction = safeEnumValueOf(swipeUpAction, GestureAction.OPEN_DRAWER)
     fun resolvedSwipeDown(): GestureAction = safeEnumValueOf(swipeDownAction, GestureAction.OPEN_SPOTLIGHT)
-    fun resolvedDoubleTap(): GestureAction = safeEnumValueOf(doubleTapAction, GestureAction.OPEN_VAULT)
+    fun resolvedDoubleTap(): GestureAction = safeEnumValueOf(doubleTapAction, GestureAction.OPEN_GAMESPACE)
+    fun resolvedGameProfile(): GameProfile = safeEnumValueOf(gameProfile, GameProfile.BALANCED)
     fun hasVaultPin(): Boolean = vaultPinHash.isNotBlank() && vaultSalt.isNotBlank()
 }
 
 @Keep
+@Immutable
 @IgnoreExtraProperties
 data class UserPreset(
     @DocumentId val id: String = "",
@@ -132,7 +150,7 @@ data class UserPreset(
     val iconShape: String = IconShapeStyle.SQUIRCLE.name,
     val iconScale: Double = 1.0,
     val showLabels: Boolean = true,
-    val glassBlurAlpha: Double = 0.72,
+    val glassBlurAlpha: Double = 0.78,
     val wallpaperId: String = "sakura",
     val enabledWidgets: List<String> = listOf("CLOCK", "SEARCH"),
     val mascotEnabled: Boolean = true,
@@ -142,6 +160,7 @@ data class UserPreset(
 )
 
 @Keep
+@Immutable
 @IgnoreExtraProperties
 data class QuickNote(
     @DocumentId val id: String = "",
@@ -155,6 +174,22 @@ data class QuickNote(
     fun resolvedAccent(): NoteAccentTag = safeEnumValueOf(accentTag, NoteAccentTag.SAKURA)
 }
 
+@Keep
+@Immutable
+@IgnoreExtraProperties
+data class AppFolder(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    val accentTag: String = NoteAccentTag.SAKURA.name,
+    val packages: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun resolvedAccent(): NoteAccentTag = safeEnumValueOf(accentTag, NoteAccentTag.SAKURA)
+}
+
+@Immutable
 data class BuiltInPreset(
     val id: String,
     val name: String,
@@ -175,21 +210,28 @@ data class BuiltInPreset(
     val mascotMoodStyle: MascotMoodStyle
 )
 
+@Immutable
 data class InstalledAppInfo(
     val packageName: String,
     val label: String,
     val category: AppCategory,
-    val icon: ImageBitmap?
+    val isDetectedGame: Boolean = false,
+    val icon: ImageBitmap? = null
 )
 
+@Immutable
 data class DeviceTelemetry(
     val timeText: String = "09:41",
-    val secondsText: String = "00",
     val dateText: String = "Chủ Nhật, 13 Th12",
     val jpDayLabel: String = "日曜日",
     val hourOfDay: Int = 9,
     val batteryPercent: Int = 100,
-    val charging: Boolean = false
+    val batteryTempC: Float = 32.0f,
+    val charging: Boolean = false,
+    val ramUsedPercent: Int = 45,
+    val ramAvailableGb: Float = 4.2f,
+    val ramTotalGb: Float = 8.0f,
+    val refreshRateHz: Int = 120
 )
 
 sealed interface SpotlightResult {

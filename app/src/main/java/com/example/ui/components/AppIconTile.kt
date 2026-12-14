@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,11 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -58,10 +56,10 @@ fun AppIconTile(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
+        targetValue = if (pressed) 0.90f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessHigh
         ),
         label = "icon_press_scale"
     )
@@ -72,7 +70,10 @@ fun AppIconTile(
         verticalArrangement = Arrangement.Center,
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(MaterialTheme.shapes.medium)
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -87,12 +88,11 @@ fun AppIconTile(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(iconSize)
-                .shadow(elevation = 6.dp, shape = shape, clip = false)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f))
                 .border(
                     width = 1.dp,
-                    color = Color.White.copy(alpha = 0.32f),
+                    color = Color.White.copy(alpha = 0.30f),
                     shape = shape
                 )
         ) {
@@ -113,24 +113,26 @@ fun AppIconTile(
         }
 
         if (showLabel) {
-            Spacer(modifier = Modifier.height(5.dp))
-            Text(
-                text = app.label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    shadow = if (onLightWallpaperLabelShadow) {
-                        Shadow(
-                            color = Color.Black.copy(alpha = 0.75f),
-                            offset = Offset(0f, 1.5f),
-                            blurRadius = 4f
-                        )
-                    } else null
-                ),
-                color = if (onLightWallpaperLabelShadow) Color.White else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Box(
+                modifier = if (onLightWallpaperLabelShadow) {
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.34f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                } else {
+                    Modifier
+                }
+            ) {
+                Text(
+                    text = app.label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (onLightWallpaperLabelShadow) Color.White else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }

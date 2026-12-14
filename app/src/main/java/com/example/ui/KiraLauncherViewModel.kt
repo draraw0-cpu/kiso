@@ -9,10 +9,12 @@ import com.example.data.InstalledAppsRepository
 import com.example.data.KiraFirestoreRepository
 import com.example.data.SpotlightEngine
 import com.example.data.VaultSecurity
+import com.example.model.AppFolder
 import com.example.model.BuiltInPreset
 import com.example.model.BuiltInPresets
 import com.example.model.DarkModeOption
 import com.example.model.DeviceTelemetry
+import com.example.model.GameProfile
 import com.example.model.GestureAction
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
@@ -26,6 +28,8 @@ import com.example.model.UiState
 import com.example.model.UserPreset
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +39,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class LauncherOverlay {
     NONE,
@@ -42,7 +47,8 @@ enum class LauncherOverlay {
     SPOTLIGHT,
     PRESETS,
     CUSTOMIZER,
-    VAULT
+    VAULT,
+    GAMESPACE
 }
 
 enum class GestureSlot {
@@ -61,6 +67,9 @@ class KiraLauncherViewModel(
     private val _activeOverlay = MutableStateFlow(LauncherOverlay.NONE)
     val activeOverlay: StateFlow<LauncherOverlay> = _activeOverlay.asStateFlow()
 
+    private val _edgePanelOpen = MutableStateFlow(false)
+    val edgePanelOpen: StateFlow<Boolean> = _edgePanelOpen.asStateFlow()
+
     private val _minimalMode = MutableStateFlow(false)
     val minimalMode: StateFlow<Boolean> = _minimalMode.asStateFlow()
 
@@ -73,13 +82,27 @@ class KiraLauncherViewModel(
     private val _vaultUnlocked = MutableStateFlow(false)
     val vaultUnlocked: StateFlow<Boolean> = _vaultUnlocked.asStateFlow()
 
+    private val _flashlightOn = MutableStateFlow(false)
+    val flashlightOn: StateFlow<Boolean> = _flashlightOn.asStateFlow()
+
+    private val _mediaVolume = MutableStateFlow(appsRepository.getMediaVolumeFraction())
+    val mediaVolume: StateFlow<Float> = _mediaVolume.asStateFlow()
+
+    private val _ramBoostInProgress = MutableStateFlow(false)
+    val ramBoostInProgress: StateFlow<Boolean> = _ramBoostInProgress.asStateFlow()
+
+    private val _manualTelemetry = MutableStateFlow<DeviceTelemetry?>(null)
+
     val installedApps: StateFlow<List<InstalledAppInfo>> = appsRepository.observeInstalledApps()
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val telemetry: StateFlow<DeviceTelemetry> = telemetryProvider.observeTelemetry()
-        .catch { emit(DeviceTelemetry()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DeviceTelemetry())
+    val telemetry: StateFlow<DeviceTelemetry> = combine(
+        telemetryProvider.observeTelemetry().catch { emit(DeviceTelemetry()) },
+        _manualTelemetry
+    ) { streamVal, overrideVal ->
+        overrideVal ?: streamVal
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), telemetryProvider.readNow())
 
     val configState: StateFlow<UiState<LauncherConfig>> = firestoreRepository.observeLauncherConfig()
         .map<LauncherConfig?, UiState<LauncherConfig>> { config ->
@@ -119,6 +142,16 @@ class KiraLauncherViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val folders: StateFlow<List<AppFolder>> = firestoreRepository.observeFolders()
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     val visibleApps: StateFlow<List<InstalledAppInfo>> = combine(installedApps, configState) { apps, cfgState ->
         val hidden = (cfgState as? UiState.Success)?.data?.hiddenPackages?.toSet().orEmpty()
         apps.filterNot { it.packageName in hidden }
@@ -127,6 +160,24 @@ class KiraLauncherViewModel(
     val hiddenApps: StateFlow<List<InstalledAppInfo>> = combine(installedApps, configState) { apps, cfgState ->
         val hidden = (cfgState as? UiState.Success)?.data?.hiddenPackages?.toSet().orEmpty()
         apps.filter { it.packageName in hidden }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val gameApps: StateFlow<List<InstalledAppInfo>> = combine(visibleApps, configState) { apps, cfgState ->
+        val manualGames = (cfgState as? UiState.Success)?.data?.gamePackages?.toSet().orEmpty()
+        apps.filter { it.isDetectedGame || it.packageName in manualGames }
+            .sortedWith(
+                compareByDescending<InstalledAppInfo> { it.packageName in manualGames }
+                    .thenBy { it.label.lowercase() }
+            )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val recentApps: StateFlow<List<InstalledAppInfo>> = combine(visibleApps, configState) { apps, cfgState ->
+        val recents = (cfgState as? UiState.Success)?.data?.recentPackages.orEmpty()
+        if (recents.isEmpty()) emptyList()
+        else {
+            val byPkg = apps.associateBy { it.packageName }
+            recents.mapNotNull { byPkg[it] }.take(8)
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     init {
@@ -163,6 +214,7 @@ class KiraLauncherViewModel(
 
     fun openOverlay(overlay: LauncherOverlay) {
         _editMode.value = false
+        _edgePanelOpen.value = false
         if (overlay != LauncherOverlay.VAULT) {
             _vaultUnlocked.value = false
         }
@@ -172,6 +224,15 @@ class KiraLauncherViewModel(
     fun closeOverlay() {
         _activeOverlay.value = LauncherOverlay.NONE
         _vaultUnlocked.value = false
+    }
+
+    fun openEdgePanel() {
+        _mediaVolume.value = appsRepository.getMediaVolumeFraction()
+        _edgePanelOpen.value = true
+    }
+
+    fun closeEdgePanel() {
+        _edgePanelOpen.value = false
     }
 
     fun toggleEditMode(enabled: Boolean = !_editMode.value) {
@@ -197,6 +258,7 @@ class KiraLauncherViewModel(
             GestureAction.OPEN_SPOTLIGHT -> openOverlay(LauncherOverlay.SPOTLIGHT)
             GestureAction.OPEN_PRESETS -> openOverlay(LauncherOverlay.PRESETS)
             GestureAction.OPEN_VAULT -> openOverlay(LauncherOverlay.VAULT)
+            GestureAction.OPEN_GAMESPACE -> openOverlay(LauncherOverlay.GAMESPACE)
             GestureAction.TOGGLE_MINIMAL -> toggleMinimalMode()
         }
     }
@@ -209,6 +271,121 @@ class KiraLauncherViewModel(
             }.onFailure { err ->
                 showSnackbar("Chưa thể đồng bộ: ${err.localizedMessage ?: "Lỗi kết nối"}")
             }
+        }
+    }
+
+    // ---- Game Space ----
+    fun setGameProfile(profile: GameProfile) {
+        val updates = mutableMapOf<String, Any>("gameProfile" to profile.name)
+        if (profile == GameProfile.PRO_GAMER) {
+            updates["mascotEnabled"] = false
+        }
+        commitConfigUpdate(
+            updates = updates,
+            successToast = "Đã chuyển chế độ ${profile.displayName} (${profile.badge})"
+        )
+    }
+
+    fun addGamePackage(packageName: String) {
+        val current = currentConfig().gamePackages.toMutableList()
+        if (packageName !in current) {
+            if (current.size >= 40) {
+                showSnackbar("Không gian Trò chơi hỗ trợ tối đa 40 game ghim tay")
+                return
+            }
+            current.add(packageName)
+            commitConfigUpdate(mapOf("gamePackages" to current), "Đã thêm vào Không gian Trò chơi")
+        }
+    }
+
+    fun removeGamePackage(packageName: String) {
+        val current = currentConfig().gamePackages.filterNot { it == packageName }
+        commitConfigUpdate(mapOf("gamePackages" to current), "Đã bỏ ghim khỏi Không gian Trò chơi")
+    }
+
+    fun boostGameMemory() {
+        if (_ramBoostInProgress.value) return
+        viewModelScope.launch {
+            _ramBoostInProgress.value = true
+            val beforeAvail = telemetryProvider.readNow().ramAvailableGb
+            withContext(Dispatchers.Default) {
+                appsRepository.triggerMemoryTrim()
+                delay(550L)
+            }
+            val after = telemetryProvider.readNow()
+            _manualTelemetry.value = after
+            _ramBoostInProgress.value = false
+            val freedMb = (((after.ramAvailableGb - beforeAvail).coerceAtLeast(0f)) * 1024f).toInt()
+            val msg = if (freedMb >= 20) {
+                "Đã tối ưu bộ nhớ • Giải phóng ~${freedMb} MB • RAM trống ${after.ramAvailableGb} GB"
+            } else {
+                "Hệ thống đã sẵn sàng chiến game • RAM trống ${after.ramAvailableGb} GB (${after.refreshRateHz}Hz)"
+            }
+            showSnackbar(msg)
+            delay(3000L)
+            _manualTelemetry.value = null
+        }
+    }
+
+    fun launchGame(packageName: String) {
+        val profile = currentConfig().resolvedGameProfile()
+        if (profile == GameProfile.PRO_GAMER) {
+            appsRepository.triggerMemoryTrim()
+        }
+        launchApp(packageName)
+    }
+
+    // ---- Edge Panel Hardware Controls ----
+    fun toggleFlashlight() {
+        val target = !_flashlightOn.value
+        val ok = appsRepository.toggleFlashlight(target)
+        if (ok) {
+            _flashlightOn.value = target
+            showSnackbar(if (target) "Đã bật đèn pin" else "Đã tắt đèn pin")
+        } else {
+            showSnackbar("Thiết bị không hỗ trợ bật đèn pin nhanh")
+        }
+    }
+
+    fun setMediaVolume(fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        _mediaVolume.value = clamped
+        appsRepository.setMediaVolumeFraction(clamped)
+    }
+
+    fun openWifiSettings() = appsRepository.openWifiSettings()
+    fun openBluetoothSettings() = appsRepository.openBluetoothSettings()
+    fun openDisplaySettings() = appsRepository.openDisplaySettings()
+    fun openDndSettings() = appsRepository.openDndSettings()
+    fun openCameraApp() = appsRepository.openCameraApp()
+
+    // ---- Home App Folders ----
+    fun createFolder(name: String, accentTag: NoteAccentTag, packages: List<String>) {
+        if (name.isBlank()) {
+            showSnackbar("Vui lòng nhập tên thư mục")
+            return
+        }
+        viewModelScope.launch {
+            firestoreRepository.createFolder(name, accentTag, packages)
+                .onSuccess { showSnackbar("Đã tạo thư mục \"$name\"") }
+                .onFailure { showSnackbar("Chưa thể tạo thư mục") }
+        }
+    }
+
+    fun updateFolder(folderId: String, name: String, accentTag: NoteAccentTag, packages: List<String>) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            firestoreRepository.updateFolder(folderId, name, accentTag, packages)
+                .onSuccess { showSnackbar("Đã cập nhật thư mục \"$name\"") }
+                .onFailure { showSnackbar("Chưa thể cập nhật thư mục") }
+        }
+    }
+
+    fun deleteFolder(folderId: String) {
+        viewModelScope.launch {
+            firestoreRepository.deleteFolder(folderId)
+                .onSuccess { showSnackbar("Đã xóa thư mục") }
+                .onFailure { showSnackbar("Chưa thể xóa thư mục") }
         }
     }
 
@@ -231,7 +408,7 @@ class KiraLauncherViewModel(
                 "mascotEnabled" to preset.mascotEnabled,
                 "mascotMoodStyle" to preset.mascotMoodStyle.name
             ),
-            successToast = "Đã áp dụng Preset ${preset.name} ✨"
+            successToast = "Đã áp dụng Preset ${preset.name}"
         )
     }
 
@@ -253,7 +430,7 @@ class KiraLauncherViewModel(
                 "mascotEnabled" to preset.mascotEnabled,
                 "mascotMoodStyle" to preset.mascotMoodStyle
             ),
-            successToast = "Đã áp dụng Preset ${preset.name} ✨"
+            successToast = "Đã áp dụng Preset ${preset.name}"
         )
     }
 
@@ -266,7 +443,7 @@ class KiraLauncherViewModel(
         viewModelScope.launch {
             val result = firestoreRepository.saveCustomPreset(cleanName, tagline.trim(), currentConfig())
             result.onSuccess {
-                showSnackbar("Đã lưu Preset \"$cleanName\" lên đám mây ☁️")
+                showSnackbar("Đã lưu Preset \"$cleanName\" lên đám mây")
             }.onFailure { err ->
                 showSnackbar("Lưu Preset thất bại: ${err.localizedMessage ?: "Lỗi"}")
             }
@@ -302,7 +479,7 @@ class KiraLauncherViewModel(
             else -> DarkModeOption.DARK
         }
         updateDarkMode(next)
-        showSnackbar(if (next == DarkModeOption.DARK) "Đã chuyển sang Chế độ Tối 🌙" else "Đã chuyển sang Chế độ Sáng ☀️")
+        showSnackbar(if (next == DarkModeOption.DARK) "Đã chuyển sang Chế độ Tối" else "Đã chuyển sang Chế độ Sáng")
     }
 
     fun updateDynamicColor(enabled: Boolean) {
@@ -349,7 +526,7 @@ class KiraLauncherViewModel(
                 "wallpaperId" to "custom",
                 "customWallpaperUri" to uriString.take(500)
             ),
-            successToast = "Đã đổi hình nền từ thư viện ảnh 🖼️"
+            successToast = "Đã đổi hình nền từ thư viện ảnh"
         )
     }
 
@@ -434,7 +611,7 @@ class KiraLauncherViewModel(
         val hash = VaultSecurity.hashPin(pin, salt)
         commitConfigUpdate(
             mapOf("vaultPinHash" to hash, "vaultSalt" to salt),
-            successToast = "Đã thiết lập mã PIN Két riêng tư 🔒"
+            successToast = "Đã thiết lập mã PIN Két riêng tư"
         )
         _vaultUnlocked.value = true
         return true
@@ -454,13 +631,15 @@ class KiraLauncherViewModel(
         val hidden = (cfg.hiddenPackages + packageName).distinct().take(60)
         val pinned = cfg.pinnedHomePackages.filterNot { it == packageName }
         val dock = cfg.dockPackages.filterNot { it == packageName }
+        val recents = cfg.recentPackages.filterNot { it == packageName }
         commitConfigUpdate(
             mapOf(
                 "hiddenPackages" to hidden,
                 "pinnedHomePackages" to pinned,
-                "dockPackages" to dock
+                "dockPackages" to dock,
+                "recentPackages" to recents
             ),
-            successToast = "Đã ẩn ứng dụng vào Két riêng tư 🔒"
+            successToast = "Đã ẩn ứng dụng vào Két riêng tư"
         )
     }
 
@@ -498,9 +677,19 @@ class KiraLauncherViewModel(
         val ok = appsRepository.launchApp(packageName)
         if (!ok) {
             showSnackbar("Không thể khởi chạy ứng dụng này")
+            return
+        }
+        // Record in recentPackages if not hidden and not already first
+        val cfg = currentConfig()
+        if (packageName !in cfg.hiddenPackages && cfg.recentPackages.firstOrNull() != packageName) {
+            val updatedRecents = (listOf(packageName) + cfg.recentPackages.filterNot { it == packageName }).take(8)
+            viewModelScope.launch {
+                firestoreRepository.updateConfig(mapOf("recentPackages" to updatedRecents))
+            }
         }
     }
 
+    fun uninstallApp(packageName: String) = appsRepository.uninstallApp(packageName)
     fun openAppInfo(packageName: String) = appsRepository.openAppInfo(packageName)
     fun openHomeLauncherSettings() = appsRepository.openHomeLauncherSettings()
     fun openClockApp() = appsRepository.openClockApp()

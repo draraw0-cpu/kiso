@@ -41,6 +41,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -200,6 +204,7 @@ fun CustomizerScreen(
                         "sakura" to "Sakura Sky",
                         "cyber" to "Cyber Tokyo",
                         "matcha" to "Matcha Cozy",
+                        "ocean_sora" to "Ocean Sora",
                         "starlight_aurora" to "Starlight",
                         "sunset_shrine" to "Sunset",
                         "material_mesh" to "Material Mesh"
@@ -232,13 +237,17 @@ fun CustomizerScreen(
                         Text("Chọn ảnh nền từ Thư viện (Photo Picker)")
                     }
                     Spacer(modifier = Modifier.height(12.dp))
+                    var localGlassAlpha by remember(config.glassBlurAlpha) {
+                        mutableFloatStateOf(config.glassBlurAlpha.toFloat().coerceIn(0.25f, 0.95f))
+                    }
                     Text(
-                        text = "Độ đục nền kính Widget & Dock: ${(config.glassBlurAlpha * 100).roundToInt()}%",
+                        text = "Độ đục nền kính Widget & Dock: ${(localGlassAlpha * 100).roundToInt()}%",
                         style = MaterialTheme.typography.labelLarge
                     )
                     Slider(
-                        value = config.glassBlurAlpha.toFloat().coerceIn(0.25f, 0.95f),
-                        onValueChange = onGlassAlphaChange,
+                        value = localGlassAlpha,
+                        onValueChange = { localGlassAlpha = it },
+                        onValueChangeFinished = { onGlassAlphaChange(localGlassAlpha) },
                         valueRange = 0.25f..0.95f
                     )
                 }
@@ -272,13 +281,17 @@ fun CustomizerScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
+                    var localIconScale by remember(config.iconScale) {
+                        mutableFloatStateOf(config.iconScale.toFloat().coerceIn(0.8f, 1.3f))
+                    }
                     Text(
-                        text = "Kích thước icon: ${(config.iconScale * 100).roundToInt()}%",
+                        text = "Kích thước icon: ${(localIconScale * 100).roundToInt()}%",
                         style = MaterialTheme.typography.labelLarge
                     )
                     Slider(
-                        value = config.iconScale.toFloat().coerceIn(0.8f, 1.3f),
-                        onValueChange = onIconScaleChange,
+                        value = localIconScale,
+                        onValueChange = { localIconScale = it },
+                        onValueChangeFinished = { onIconScaleChange(localIconScale) },
                         valueRange = 0.8f..1.3f
                     )
                     SwitchRow(

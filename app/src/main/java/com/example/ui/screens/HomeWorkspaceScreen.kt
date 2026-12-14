@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,12 +38,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -61,12 +66,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.model.AppFolder
 import com.example.model.DeviceTelemetry
 import com.example.model.InstalledAppInfo
 import com.example.model.LauncherConfig
@@ -77,30 +84,44 @@ import com.example.ui.components.AnimeClockWidget
 import com.example.ui.components.AnimeMusicWidget
 import com.example.ui.components.AppIconTile
 import com.example.ui.components.BatterySystemWidget
+import com.example.ui.components.FolderEditorDialog
+import com.example.ui.components.FolderHomeTile
+import com.example.ui.components.FolderPopupDialog
+import com.example.ui.components.GameSpaceMiniWidget
 import com.example.ui.components.KiraMascotOverlay
 import com.example.ui.components.KiraNotesWidget
 import com.example.ui.components.SpotlightBarWidget
+import kotlinx.coroutines.flow.StateFlow
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeWorkspaceScreen(
     config: LauncherConfig,
     visibleApps: List<InstalledAppInfo>,
-    telemetry: DeviceTelemetry,
+    gameApps: List<InstalledAppInfo>,
+    folders: List<AppFolder>,
+    telemetryFlow: StateFlow<DeviceTelemetry>,
     quickNotes: List<QuickNote>,
     minimalMode: Boolean,
     editMode: Boolean,
     onToggleEditMode: (Boolean) -> Unit,
     onToggleMinimalMode: () -> Unit,
     onOpenOverlay: (LauncherOverlay) -> Unit,
+    onOpenEdgePanel: () -> Unit,
     onExecuteSwipeUp: () -> Unit,
     onExecuteSwipeDown: () -> Unit,
     onExecuteDoubleTap: () -> Unit,
     onLaunchApp: (String) -> Unit,
+    onLaunchGame: (String) -> Unit,
+    onAddToGameSpace: (String) -> Unit,
+    onUninstallApp: (String) -> Unit,
     onOpenAppInfo: (String) -> Unit,
     onUnpinHomeApp: (String) -> Unit,
     onToggleDockApp: (String) -> Unit,
     onHideInVault: (String) -> Unit,
+    onCreateFolder: (String, NoteAccentTag, List<String>) -> Unit,
+    onUpdateFolder: (String, String, NoteAccentTag, List<String>) -> Unit,
+    onDeleteFolder: (String) -> Unit,
     onOpenClock: () -> Unit,
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
@@ -112,6 +133,8 @@ fun HomeWorkspaceScreen(
     onHideMascot: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val telemetry by telemetryFlow.collectAsStateWithLifecycle()
+
     val appsByPkg = remember(visibleApps) { visibleApps.associateBy { it.packageName } }
     val dockApps = remember(config.dockPackages, appsByPkg, visibleApps) {
         val resolved = config.dockPackages.mapNotNull { appsByPkg[it] }
@@ -132,11 +155,13 @@ fun HomeWorkspaceScreen(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
 
     var selectedAppForMenu by remember { mutableStateOf<InstalledAppInfo?>(null) }
-    var dragAccum by remember { mutableFloatStateOf(0f) }
+    var activeFolderPopup by remember { mutableStateOf<AppFolder?>(null) }
+    var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var editingFolder by remember { mutableStateOf<AppFolder?>(null) }
 
     val editScale by animateFloatAsState(
-        targetValue = if (editMode) 0.90f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        targetValue = if (editMode) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "home_edit_scale"
     )
 
@@ -147,20 +172,6 @@ fun HomeWorkspaceScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(config.swipeUpAction, config.swipeDownAction) {
-                detectVerticalDragGestures(
-                    onDragStart = { dragAccum = 0f },
-                    onDragEnd = {
-                        when {
-                            dragAccum < -95f -> onExecuteSwipeUp()
-                            dragAccum > 95f -> onExecuteSwipeDown()
-                        }
-                        dragAccum = 0f
-                    }
-                ) { _, dragAmount ->
-                    dragAccum += dragAmount
-                }
-            }
             .pointerInput(config.doubleTapAction, editMode) {
                 detectTapGestures(
                     onDoubleTap = { onExecuteDoubleTap() },
@@ -173,13 +184,28 @@ fun HomeWorkspaceScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .scale(editScale)
+                .graphicsLayer {
+                    scaleX = editScale
+                    scaleY = editScale
+                }
         ) {
-            // Top subtle status pill bar for quick access
+            // Top Quick Pill Bar (Swipe down here cleanly triggers swipe-down gesture without conflicting with LazyColumn!)
             if (!minimalMode) {
+                var headerDrag by remember { mutableFloatStateOf(0f) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .pointerInput(config.swipeDownAction) {
+                            detectVerticalDragGestures(
+                                onDragStart = { headerDrag = 0f },
+                                onDragEnd = {
+                                    if (headerDrag > 65f) onExecuteSwipeDown()
+                                    headerDrag = 0f
+                                }
+                            ) { _, dragAmount ->
+                                headerDrag += dragAmount
+                            }
+                        }
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -212,6 +238,42 @@ fun HomeWorkspaceScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = glassAlpha * 0.9f)
+                        ) {
+                            IconButton(
+                                onClick = { onOpenOverlay(LauncherOverlay.GAMESPACE) },
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .testTag("home_gamespace_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SportsEsports,
+                                    contentDescription = "Không gian Trò chơi",
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = glassAlpha * 0.9f)
+                        ) {
+                            IconButton(
+                                onClick = { showCreateFolderDialog = true },
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .testTag("home_add_folder_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CreateNewFolder,
+                                    contentDescription = "Tạo thư mục ứng dụng",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = glassAlpha * 0.9f)
@@ -276,9 +338,10 @@ fun HomeWorkspaceScreen(
                 }
             }
 
-            // Multi-page Workspace Pager
+            // Multi-page Workspace Pager (zero outer vertical drag conflict -> buttery 120fps scroll!)
             HorizontalPager(
                 state = pagerState,
+                beyondViewportPageCount = 1,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -313,8 +376,21 @@ fun HomeWorkspaceScreen(
                                 SpotlightBarWidget(
                                     glassAlpha = glassAlpha,
                                     onOpenSpotlight = { onOpenOverlay(LauncherOverlay.SPOTLIGHT) },
+                                    onOpenGameSpace = { onOpenOverlay(LauncherOverlay.GAMESPACE) },
                                     onOpenPresets = { onOpenOverlay(LauncherOverlay.PRESETS) },
                                     onOpenVault = { onOpenOverlay(LauncherOverlay.VAULT) }
+                                )
+                            }
+                        }
+                        if ("GAMESPACE" in config.enabledWidgets) {
+                            item("w_gamespace") {
+                                GameSpaceMiniWidget(
+                                    games = gameApps,
+                                    profile = config.resolvedGameProfile(),
+                                    telemetry = telemetry,
+                                    glassAlpha = glassAlpha,
+                                    onOpenGameSpace = { onOpenOverlay(LauncherOverlay.GAMESPACE) },
+                                    onLaunchGame = onLaunchGame
                                 )
                             }
                         }
@@ -351,13 +427,31 @@ fun HomeWorkspaceScreen(
                             }
                         }
 
+                        // Home App Folders Strip
+                        if (folders.isNotEmpty()) {
+                            item("home_folders_row") {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(vertical = 2.dp)
+                                ) {
+                                    items(folders, key = { it.id }) { folder ->
+                                        FolderHomeTile(
+                                            folder = folder,
+                                            appsByPkg = appsByPkg,
+                                            onClick = { activeFolderPopup = folder }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         // Primary pinned app grid rows on Page 0
                         val page0Apps = pinnedApps.take(config.gridColumns * 2)
                         if (page0Apps.isNotEmpty()) {
                             item("p0_grid") {
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.padding(top = 6.dp)
+                                    modifier = Modifier.padding(top = 4.dp)
                                 ) {
                                     page0Apps.chunked(config.gridColumns).forEach { rowApps ->
                                         Row(
@@ -406,13 +500,13 @@ fun HomeWorkspaceScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Text(
-                                            text = "Trang mở rộng sẵn sàng ✨",
+                                            text = "Trang mở rộng sẵn sàng",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            text = "Vuốt lên mở Ngăn kéo ứng dụng và nhấn giữ bất kỳ ứng dụng nào để ghim thêm ra đây!",
+                                            text = "Vuốt lên từ thanh Dock để mở Ngăn kéo ứng dụng và nhấn giữ app để ghim thêm ra đây!",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -452,7 +546,7 @@ fun HomeWorkspaceScreen(
                 }
             }
 
-            // Page indicator dots + Drawer handle
+            // Page indicator dots + Floating Glass Pill Dock (Swipe up on Dock cleanly opens Drawer!)
             if (!minimalMode) {
                 Row(
                     modifier = Modifier
@@ -476,19 +570,30 @@ fun HomeWorkspaceScreen(
                     }
                 }
 
-                // Floating Glass Pill Dock
+                var dockDrag by remember { mutableFloatStateOf(0f) }
                 Surface(
                     shape = RoundedCornerShape(32.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = (glassAlpha + 0.05f).coerceAtMost(0.92f)),
-                    tonalElevation = 8.dp,
+                    tonalElevation = 6.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                         .border(
-                            width = 1.2.dp,
+                            width = 1.1.dp,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
                             shape = RoundedCornerShape(32.dp)
                         )
+                        .pointerInput(config.swipeUpAction) {
+                            detectVerticalDragGestures(
+                                onDragStart = { dockDrag = 0f },
+                                onDragEnd = {
+                                    if (dockDrag < -55f) onExecuteSwipeUp()
+                                    dockDrag = 0f
+                                }
+                            ) { _, dragAmount ->
+                                dockDrag += dragAmount
+                            }
+                        }
                         .testTag("floating_dock")
                 ) {
                     Row(
@@ -530,6 +635,26 @@ fun HomeWorkspaceScreen(
             }
         }
 
+        // Right-Edge Quick Sidebar Handle (48dp accessible touch target)
+        if (!minimalMode && !editMode) {
+            Box(
+                contentAlignment = Alignment.CenterEnd,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(width = 30.dp, height = 76.dp)
+                    .clickable(onClick = onOpenEdgePanel)
+                    .testTag("edge_panel_handle")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(6.dp)
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
+                )
+            }
+        }
+
         // Interactive Kira-chan Mascot
         if (config.mascotEnabled && !minimalMode && !editMode) {
             KiraMascotOverlay(
@@ -539,6 +664,7 @@ fun HomeWorkspaceScreen(
                 telemetry = telemetry,
                 onPositionCommitted = onMascotPositionCommitted,
                 onOpenPresets = { onOpenOverlay(LauncherOverlay.PRESETS) },
+                onOpenGameSpace = { onOpenOverlay(LauncherOverlay.GAMESPACE) },
                 onHideMascot = onHideMascot
             )
         }
@@ -556,7 +682,7 @@ fun HomeWorkspaceScreen(
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                shadowElevation = 12.dp,
+                tonalElevation = 10.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("home_edit_toolbar")
@@ -564,13 +690,17 @@ fun HomeWorkspaceScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
+                    EditBarAction(Icons.Rounded.CreateNewFolder, "Thư mục") {
+                        onToggleEditMode(false)
+                        showCreateFolderDialog = true
+                    }
+                    EditBarAction(Icons.Rounded.SportsEsports, "Game") { onOpenOverlay(LauncherOverlay.GAMESPACE) }
                     EditBarAction(Icons.Rounded.Palette, "Preset") { onOpenOverlay(LauncherOverlay.PRESETS) }
                     EditBarAction(Icons.Rounded.Tune, "Tùy biến") { onOpenOverlay(LauncherOverlay.CUSTOMIZER) }
-                    EditBarAction(Icons.Rounded.Lock, "Két ẩn") { onOpenOverlay(LauncherOverlay.VAULT) }
-                    EditBarAction(Icons.Rounded.VisibilityOff, "Gọn gàng") {
+                    EditBarAction(Icons.Rounded.VisibilityOff, "Gọn") {
                         onToggleEditMode(false)
                         onToggleMinimalMode()
                     }
@@ -580,6 +710,47 @@ fun HomeWorkspaceScreen(
         }
     }
 
+    // Folder Popup Dialog
+    activeFolderPopup?.let { folder ->
+        // Always reflect latest snapshot of this folder
+        val liveFolder = folders.firstOrNull { it.id == folder.id } ?: folder
+        FolderPopupDialog(
+            folder = liveFolder,
+            appsByPkg = appsByPkg,
+            iconShape = iconShape,
+            onLaunchApp = onLaunchApp,
+            onEditFolder = {
+                activeFolderPopup = null
+                editingFolder = liveFolder
+            },
+            onDeleteFolder = {
+                onDeleteFolder(liveFolder.id)
+                activeFolderPopup = null
+            },
+            onDismiss = { activeFolderPopup = null }
+        )
+    }
+
+    // Create / Edit Folder Dialog
+    if (showCreateFolderDialog || editingFolder != null) {
+        val target = editingFolder
+        FolderEditorDialog(
+            initialFolder = target,
+            allVisibleApps = visibleApps,
+            onSave = { name, accent, pkgs ->
+                if (target == null) {
+                    onCreateFolder(name, accent, pkgs)
+                } else {
+                    onUpdateFolder(target.id, name, accent, pkgs)
+                }
+            },
+            onDismiss = {
+                showCreateFolderDialog = false
+                editingFolder = null
+            }
+        )
+    }
+
     // Long-press App Context Action Dialog
     selectedAppForMenu?.let { app ->
         val isInDock = app.packageName in config.dockPackages
@@ -587,12 +758,19 @@ fun HomeWorkspaceScreen(
             onDismissRequest = { selectedAppForMenu = null },
             title = { Text(app.label, style = MaterialTheme.typography.titleLarge) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     AppMenuRow(
                         icon = Icons.Rounded.PushPin,
                         label = if (isInDock) "Gỡ khỏi thanh Dock" else "Thêm vào thanh Dock nổi"
                     ) {
                         onToggleDockApp(app.packageName)
+                        selectedAppForMenu = null
+                    }
+                    AppMenuRow(
+                        icon = Icons.Rounded.SportsEsports,
+                        label = "Thêm vào Không gian Trò chơi"
+                    ) {
+                        onAddToGameSpace(app.packageName)
                         selectedAppForMenu = null
                     }
                     AppMenuRow(
@@ -616,6 +794,14 @@ fun HomeWorkspaceScreen(
                         onOpenAppInfo(app.packageName)
                         selectedAppForMenu = null
                     }
+                    AppMenuRow(
+                        icon = Icons.Rounded.DeleteForever,
+                        label = "Gỡ cài đặt ứng dụng",
+                        tint = MaterialTheme.colorScheme.error
+                    ) {
+                        onUninstallApp(app.packageName)
+                        selectedAppForMenu = null
+                    }
                 }
             },
             confirmButton = {
@@ -636,7 +822,7 @@ private fun EditBarAction(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary)
         Spacer(modifier = Modifier.height(4.dp))
@@ -648,6 +834,7 @@ private fun EditBarAction(
 private fun AppMenuRow(
     icon: ImageVector,
     label: String,
+    tint: Color = MaterialTheme.colorScheme.primary,
     onClick: () -> Unit
 ) {
     Row(
@@ -655,10 +842,10 @@ private fun AppMenuRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
     }

@@ -60,7 +60,7 @@ import com.example.model.LauncherConfig
 import com.example.model.ThemeStyle
 import com.example.model.UserPreset
 import com.example.model.safeEnumValueOf
-import com.example.ui.components.WallpaperBackdrop
+import com.example.ui.components.WallpaperThumbnail
 import com.example.ui.theme.colorSchemeForStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -166,7 +166,7 @@ fun PresetStudioScreen(
                                     .size(56.dp)
                                     .clip(MaterialTheme.shapes.medium)
                             ) {
-                                WallpaperBackdrop(wallpaperId = preset.wallpaperId, customWallpaperUri = "")
+                                WallpaperThumbnail(wallpaperId = preset.wallpaperId)
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -216,7 +216,7 @@ fun PresetStudioScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Bộ Sưu Tập Preset Độc Quyền (6 Styles)",
+                        text = "Bộ Sưu Tập Preset Độc Quyền (${BuiltInPresets.all.size} Styles)",
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
@@ -306,7 +306,7 @@ private fun BuiltInPresetCard(
                     .height(118.dp)
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
             ) {
-                WallpaperBackdrop(wallpaperId = preset.wallpaperId, customWallpaperUri = "")
+                WallpaperThumbnail(wallpaperId = preset.wallpaperId)
 
                 // Mini Mock Clock & Swatch Preview overlay
                 Row(

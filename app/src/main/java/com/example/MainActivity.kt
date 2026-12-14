@@ -42,10 +42,12 @@ import com.example.model.LauncherConfig
 import com.example.model.UiState
 import com.example.ui.KiraLauncherViewModel
 import com.example.ui.LauncherOverlay
+import com.example.ui.components.KiraEdgePanelOverlay
 import com.example.ui.components.WallpaperBackdrop
 import com.example.ui.screens.AppDrawerOverlay
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CustomizerScreen
+import com.example.ui.screens.GameSpaceScreen
 import com.example.ui.screens.HomeWorkspaceScreen
 import com.example.ui.screens.PresetStudioScreen
 import com.example.ui.screens.PrivateVaultScreen
@@ -112,10 +114,16 @@ private fun KiraAuthenticatedShell(
     val configState by viewModel.configState.collectAsStateWithLifecycle()
     val visibleApps by viewModel.visibleApps.collectAsStateWithLifecycle()
     val hiddenApps by viewModel.hiddenApps.collectAsStateWithLifecycle()
-    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    val gameApps by viewModel.gameApps.collectAsStateWithLifecycle()
+    val recentApps by viewModel.recentApps.collectAsStateWithLifecycle()
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
     val userPresets by viewModel.userPresets.collectAsStateWithLifecycle()
     val quickNotes by viewModel.quickNotes.collectAsStateWithLifecycle()
     val activeOverlay by viewModel.activeOverlay.collectAsStateWithLifecycle()
+    val edgePanelOpen by viewModel.edgePanelOpen.collectAsStateWithLifecycle()
+    val flashlightOn by viewModel.flashlightOn.collectAsStateWithLifecycle()
+    val mediaVolume by viewModel.mediaVolume.collectAsStateWithLifecycle()
+    val ramBoostInProgress by viewModel.ramBoostInProgress.collectAsStateWithLifecycle()
     val minimalMode by viewModel.minimalMode.collectAsStateWithLifecycle()
     val editMode by viewModel.editMode.collectAsStateWithLifecycle()
     val vaultUnlocked by viewModel.vaultUnlocked.collectAsStateWithLifecycle()
@@ -174,21 +182,30 @@ private fun KiraAuthenticatedShell(
                     HomeWorkspaceScreen(
                         config = state.data,
                         visibleApps = visibleApps,
-                        telemetry = telemetry,
+                        gameApps = gameApps,
+                        folders = folders,
+                        telemetryFlow = viewModel.telemetry,
                         quickNotes = quickNotes,
                         minimalMode = minimalMode,
                         editMode = editMode,
                         onToggleEditMode = viewModel::toggleEditMode,
                         onToggleMinimalMode = viewModel::toggleMinimalMode,
                         onOpenOverlay = viewModel::openOverlay,
+                        onOpenEdgePanel = viewModel::openEdgePanel,
                         onExecuteSwipeUp = { viewModel.executeGesture(state.data.resolvedSwipeUp()) },
                         onExecuteSwipeDown = { viewModel.executeGesture(state.data.resolvedSwipeDown()) },
                         onExecuteDoubleTap = { viewModel.executeGesture(state.data.resolvedDoubleTap()) },
                         onLaunchApp = viewModel::launchApp,
+                        onLaunchGame = viewModel::launchGame,
+                        onAddToGameSpace = viewModel::addGamePackage,
+                        onUninstallApp = viewModel::uninstallApp,
                         onOpenAppInfo = viewModel::openAppInfo,
                         onUnpinHomeApp = viewModel::unpinAppFromHome,
                         onToggleDockApp = viewModel::toggleDockApp,
                         onHideInVault = viewModel::hideAppInVault,
+                        onCreateFolder = viewModel::createFolder,
+                        onUpdateFolder = viewModel::updateFolder,
+                        onDeleteFolder = viewModel::deleteFolder,
                         onOpenClock = viewModel::openClockApp,
                         onMediaPrev = viewModel::mediaPrevious,
                         onMediaPlayPause = viewModel::mediaPlayPause,
@@ -200,7 +217,7 @@ private fun KiraAuthenticatedShell(
                         onHideMascot = { viewModel.toggleMascot(false) }
                     )
 
-                    // Overlay 1: Auto-Categorized App Drawer
+                    // Overlay 1: Auto-Categorized App Drawer with Recent Apps
                     AnimatedVisibility(
                         visible = activeOverlay == LauncherOverlay.DRAWER,
                         enter = slideInVertically { it / 2 } + fadeIn(),
@@ -209,14 +226,18 @@ private fun KiraAuthenticatedShell(
                         AppDrawerOverlay(
                             config = state.data,
                             visibleApps = visibleApps,
+                            recentApps = recentApps,
                             onDismiss = viewModel::closeOverlay,
+                            onOpenGameSpace = { viewModel.openOverlay(LauncherOverlay.GAMESPACE) },
                             onOpenVault = { viewModel.openOverlay(LauncherOverlay.VAULT) },
                             onOpenCustomizer = { viewModel.openOverlay(LauncherOverlay.CUSTOMIZER) },
                             onLaunchApp = viewModel::launchApp,
                             onPinToHome = viewModel::pinAppToHome,
                             onToggleDock = viewModel::toggleDockApp,
+                            onAddToGameSpace = viewModel::addGamePackage,
                             onHideInVault = viewModel::hideAppInVault,
-                            onOpenAppInfo = viewModel::openAppInfo
+                            onOpenAppInfo = viewModel::openAppInfo,
+                            onUninstallApp = viewModel::uninstallApp
                         )
                     }
 
@@ -233,6 +254,11 @@ private fun KiraAuthenticatedShell(
                             onWebSearch = viewModel::openWebSearch,
                             onExecuteCommand = { cmd ->
                                 when (cmd) {
+                                    "gamespace" -> viewModel.openOverlay(LauncherOverlay.GAMESPACE)
+                                    "edge_panel" -> {
+                                        viewModel.closeOverlay()
+                                        viewModel.openEdgePanel()
+                                    }
                                     "presets" -> viewModel.openOverlay(LauncherOverlay.PRESETS)
                                     "customizer" -> viewModel.openOverlay(LauncherOverlay.CUSTOMIZER)
                                     "vault" -> viewModel.openOverlay(LauncherOverlay.VAULT)
@@ -319,6 +345,49 @@ private fun KiraAuthenticatedShell(
                             onDismiss = viewModel::closeOverlay
                         )
                     }
+
+                    // Overlay 6: Kira Game Space HUD
+                    AnimatedVisibility(
+                        visible = activeOverlay == LauncherOverlay.GAMESPACE,
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        val liveTelemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+                        GameSpaceScreen(
+                            config = state.data,
+                            telemetry = liveTelemetry,
+                            gameApps = gameApps,
+                            allVisibleApps = visibleApps,
+                            boostInProgress = ramBoostInProgress,
+                            onSelectProfile = viewModel::setGameProfile,
+                            onBoostMemory = viewModel::boostGameMemory,
+                            onLaunchGame = viewModel::launchGame,
+                            onAddGame = viewModel::addGamePackage,
+                            onRemoveGame = viewModel::removeGamePackage,
+                            onOpenDndSettings = viewModel::openDndSettings,
+                            onOpenDisplaySettings = viewModel::openDisplaySettings,
+                            onClose = viewModel::closeOverlay
+                        )
+                    }
+
+                    // Slide-in Kira Edge Quick Panel
+                    KiraEdgePanelOverlay(
+                        visible = edgePanelOpen,
+                        flashlightOn = flashlightOn,
+                        mediaVolume = mediaVolume,
+                        recentApps = recentApps,
+                        onToggleFlashlight = viewModel::toggleFlashlight,
+                        onVolumeChange = viewModel::setMediaVolume,
+                        onOpenGameSpace = { viewModel.openOverlay(LauncherOverlay.GAMESPACE) },
+                        onOpenPresets = { viewModel.openOverlay(LauncherOverlay.PRESETS) },
+                        onOpenWifi = viewModel::openWifiSettings,
+                        onOpenBluetooth = viewModel::openBluetoothSettings,
+                        onOpenDisplay = viewModel::openDisplaySettings,
+                        onOpenDnd = viewModel::openDndSettings,
+                        onOpenCamera = viewModel::openCameraApp,
+                        onLaunchApp = viewModel::launchApp,
+                        onDismiss = viewModel::closeEdgePanel
+                    )
                 }
             }
 

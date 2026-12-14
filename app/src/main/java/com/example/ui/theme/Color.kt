@@ -273,6 +273,112 @@ val SunsetDarkScheme = darkColorScheme(
     outline = Color(0xFFA68B86),
 )
 
+// =========================================================================
+// 6. GAMING MECHA OLED
+// =========================================================================
+val GamingMechaLightScheme = lightColorScheme(
+    primary = Color(0xFFD9264B),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFD9DF),
+    onPrimaryContainer = Color(0xFF400010),
+    secondary = Color(0xFF6C3BFF),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE7DEFF),
+    onSecondaryContainer = Color(0xFF1F0063),
+    tertiary = Color(0xFF00A896),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFC2F7EE),
+    onTertiaryContainer = Color(0xFF00201C),
+    background = Color(0xFFF9F6FA),
+    onBackground = Color(0xFF19131D),
+    surface = Color(0xFFF9F6FA),
+    onSurface = Color(0xFF19131D),
+    surfaceVariant = Color(0xFFEDE2EC),
+    onSurfaceVariant = Color(0xFF4F414E),
+    surfaceContainer = Color(0xFFF2E9F2),
+    surfaceContainerHigh = Color(0xFFEAE0EB),
+    outline = Color(0xFF817080),
+)
+
+val GamingMechaDarkScheme = darkColorScheme(
+    primary = Color(0xFFFF4D73),
+    onPrimary = Color(0xFF5C0018),
+    primaryContainer = Color(0xFF8F0D2D),
+    onPrimaryContainer = Color(0xFFFFD9DF),
+    secondary = Color(0xFFB394FF),
+    onSecondary = Color(0xFF330099),
+    secondaryContainer = Color(0xFF4D1FD6),
+    onSecondaryContainer = Color(0xFFE7DEFF),
+    tertiary = Color(0xFF3DF5DA),
+    onTertiary = Color(0xFF00382F),
+    tertiaryContainer = Color(0xFF005246),
+    onTertiaryContainer = Color(0xFFC2F7EE),
+    background = Color(0xFF070710),
+    onBackground = Color(0xFFF1ECF7),
+    surface = Color(0xFF090914),
+    onSurface = Color(0xFFF1ECF7),
+    surfaceVariant = Color(0xFF211C33),
+    onSurfaceVariant = Color(0xFFCBBED9),
+    surfaceContainerLowest = Color(0xFF04040A),
+    surfaceContainerLow = Color(0xFF100E1E),
+    surfaceContainer = Color(0xFF17142B),
+    surfaceContainerHigh = Color(0xFF211D3B),
+    surfaceContainerHighest = Color(0xFF2C274C),
+    outline = Color(0xFF8E82A6),
+    outlineVariant = Color(0xFF3D3559),
+)
+
+// =========================================================================
+// 7. OCEAN SORA GLASS
+// =========================================================================
+val OceanSoraLightScheme = lightColorScheme(
+    primary = Color(0xFF0B7AD6),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFD1E8FF),
+    onPrimaryContainer = Color(0xFF001D36),
+    secondary = Color(0xFF00A3B4),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFC4F5FA),
+    onSecondaryContainer = Color(0xFF002024),
+    tertiary = Color(0xFFFF7A90),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFFD9DF),
+    onTertiaryContainer = Color(0xFF3E0012),
+    background = Color(0xFFF4FAFF),
+    onBackground = Color(0xFF111D29),
+    surface = Color(0xFFF4FAFF),
+    onSurface = Color(0xFF111D29),
+    surfaceVariant = Color(0xFFDCEAF7),
+    onSurfaceVariant = Color(0xFF3C4D5E),
+    surfaceContainer = Color(0xFFE8F3FC),
+    surfaceContainerHigh = Color(0xFFDDECFA),
+    outline = Color(0xFF6B7E91),
+)
+
+val OceanSoraDarkScheme = darkColorScheme(
+    primary = Color(0xFF85C8FF),
+    onPrimary = Color(0xFF00325A),
+    primaryContainer = Color(0xFF004980),
+    onPrimaryContainer = Color(0xFFD1E8FF),
+    secondary = Color(0xFF6EEBF7),
+    onSecondary = Color(0xFF00363C),
+    secondaryContainer = Color(0xFF004F58),
+    onSecondaryContainer = Color(0xFFC4F5FA),
+    tertiary = Color(0xFFFFB2BF),
+    onTertiary = Color(0xFF5D0A22),
+    tertiaryContainer = Color(0xFF82223C),
+    onTertiaryContainer = Color(0xFFFFD9DF),
+    background = Color(0xFF09131D),
+    onBackground = Color(0xFFE3F0FC),
+    surface = Color(0xFF09131D),
+    onSurface = Color(0xFFE3F0FC),
+    surfaceVariant = Color(0xFF1E3042),
+    onSurfaceVariant = Color(0xFFB5CADF),
+    surfaceContainer = Color(0xFF132231),
+    surfaceContainerHigh = Color(0xFF1B2E42),
+    outline = Color(0xFF7D94AB),
+)
+
 fun colorSchemeForStyle(style: ThemeStyle, darkTheme: Boolean): ColorScheme = when (style) {
     ThemeStyle.SAKURA -> if (darkTheme) SakuraDarkScheme else SakuraLightScheme
     ThemeStyle.CYBER_NEON -> if (darkTheme) CyberDarkScheme else CyberLightScheme
@@ -280,4 +386,6 @@ fun colorSchemeForStyle(style: ThemeStyle, darkTheme: Boolean): ColorScheme = wh
     ThemeStyle.STARLIGHT -> if (darkTheme) StarlightDarkScheme else StarlightLightScheme
     ThemeStyle.SUNSET -> if (darkTheme) SunsetDarkScheme else SunsetLightScheme
     ThemeStyle.MATERIAL_YOU -> if (darkTheme) StarlightDarkScheme else SakuraLightScheme
+    ThemeStyle.GAMING_MECHA -> if (darkTheme) GamingMechaDarkScheme else GamingMechaLightScheme
+    ThemeStyle.OCEAN_SORA -> if (darkTheme) OceanSoraDarkScheme else OceanSoraLightScheme
 }

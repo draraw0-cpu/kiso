@@ -1,20 +1,13 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +20,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -51,23 +43,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Size
 import com.example.R
 import com.example.model.DeviceTelemetry
 import com.example.model.MascotMoodStyle
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 
 @Composable
 fun KiraMascotOverlay(
@@ -77,12 +68,22 @@ fun KiraMascotOverlay(
     telemetry: DeviceTelemetry,
     onPositionCommitted: (Float, Float) -> Unit,
     onOpenPresets: () -> Unit,
+    onOpenGameSpace: () -> Unit,
     onHideMascot: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val mascotRequest = remember(context) {
+        ImageRequest.Builder(context)
+            .data(R.drawable.img_mascot_kira_1797170370998)
+            .size(Size(200, 200))
+            .crossfade(false)
+            .build()
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val avatarSizePx = with(density) { 74.dp.toPx() }
+        val avatarSizePx = with(density) { 68.dp.toPx() }
         val maxW = (constraints.maxWidth - avatarSizePx).coerceAtLeast(1f)
         val maxH = (constraints.maxHeight - avatarSizePx).coerceAtLeast(1f)
 
@@ -94,23 +95,13 @@ fun KiraMascotOverlay(
 
         LaunchedEffect(bounceTrigger) {
             if (bounceTrigger) {
-                delay(240)
+                delay(220)
                 bounceTrigger = false
             }
         }
 
-        val infinite = rememberInfiniteTransition(label = "kira_bob")
-        val bobDp by infinite.animateFloat(
-            initialValue = -3f,
-            targetValue = 3f,
-            animationSpec = infiniteRepeatable(
-                tween(1700, easing = FastOutSlowInEasing),
-                RepeatMode.Reverse
-            ),
-            label = "bob_offset"
-        )
         val tapScale by animateFloatAsState(
-            targetValue = if (bounceTrigger) 1.18f else 1f,
+            targetValue = if (bounceTrigger) 1.14f else 1f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioLowBouncy,
                 stiffness = Spring.StiffnessMedium
@@ -126,7 +117,10 @@ fun KiraMascotOverlay(
 
         Box(
             modifier = Modifier
-                .offset { IntOffset(offsetX.roundToInt(), (offsetY + bobDp * density.density).roundToInt()) }
+                .graphicsLayer {
+                    translationX = offsetX
+                    translationY = offsetY
+                }
                 .pointerInput(maxW, maxH) {
                     detectDragGestures(
                         onDragEnd = {
@@ -147,16 +141,15 @@ fun KiraMascotOverlay(
             ) {
                 AnimatedVisibility(
                     visible = showBubble,
-                    enter = fadeIn() + scaleIn(initialScale = 0.85f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.85f)
+                    enter = fadeIn() + scaleIn(initialScale = 0.88f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.88f)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                        tonalElevation = 8.dp,
-                        shadowElevation = 8.dp,
+                        tonalElevation = 6.dp,
                         modifier = Modifier
-                            .widthIn(max = 225.dp)
+                            .widthIn(max = 235.dp)
                             .border(
                                 1.2.dp,
                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
@@ -185,20 +178,26 @@ fun KiraMascotOverlay(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 modifier = Modifier.padding(top = 4.dp)
                             ) {
                                 TextButton(onClick = {
                                     showBubble = false
+                                    onOpenGameSpace()
+                                }) {
+                                    Text("Game Space", style = MaterialTheme.typography.labelSmall)
+                                }
+                                TextButton(onClick = {
+                                    showBubble = false
                                     onOpenPresets()
                                 }) {
-                                    Text("Đổi Preset", style = MaterialTheme.typography.labelSmall)
+                                    Text("Preset", style = MaterialTheme.typography.labelSmall)
                                 }
                                 TextButton(onClick = {
                                     showBubble = false
                                     onHideMascot()
                                 }) {
-                                    Text("Tạm ẩn", style = MaterialTheme.typography.labelSmall)
+                                    Text("Ẩn", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -210,9 +209,11 @@ fun KiraMascotOverlay(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(74.dp)
-                        .scale(tapScale)
-                        .shadow(10.dp, CircleShape)
+                        .size(68.dp)
+                        .graphicsLayer {
+                            scaleX = tapScale
+                            scaleY = tapScale
+                        }
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
@@ -232,8 +233,8 @@ fun KiraMascotOverlay(
                         }
                         .testTag("kira_mascot_avatar")
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_mascot_kira_1797170370998),
+                    AsyncImage(
+                        model = mascotRequest,
                         contentDescription = "Nhân vật Mascot Kira-chan tương tác",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -250,32 +251,32 @@ private fun mascotDialogue(
     telemetry: DeviceTelemetry
 ): String {
     if (telemetry.charging) {
-        return "Đang sạc đầy năng lượng (${telemetry.batteryPercent}%) ⚡ Kira cũng thấy hào hứng lây nè!"
+        return "Đang sạc đầy năng lượng (${telemetry.batteryPercent}%) • Kira cũng thấy hào hứng lây nè!"
     }
     if (telemetry.batteryPercent <= 20) {
-        return "Pin còn ${telemetry.batteryPercent}% thôi đó, cắm sạc sớm kẻo mình buồn ngủ nha 🔋"
+        return "Pin còn ${telemetry.batteryPercent}% thôi đó, cắm sạc sớm kẻo mình buồn ngủ nha!"
     }
     val pool = when (moodStyle) {
         MascotMoodStyle.CHEERFUL -> listOf(
-            "Kira-kira~! Hôm nay màn hình của bạn lấp lánh quá luôn ✨",
-            "Vuốt xuống để gọi Spotlight tính toán cực nhanh nhé!",
-            "Thử 1 chạm đổi sang Preset Cyber Neon hoặc Matcha xem sao 🌸",
+            "Kira-kira~! Hôm nay màn hình của bạn mượt mà và lấp lánh quá luôn!",
+            "Chạm vào thanh cạnh phải để mở Bảng công cụ nhanh: đèn pin, âm lượng & phím tắt!",
+            "Thử Không gian Trò chơi mới để tối ưu RAM và chiến game mượt hơn nhé!",
             "Bạn có thể kéo mình đi bất kỳ góc nào trên màn hình đó!"
         )
         MascotMoodStyle.COZY -> listOf(
-            "Uống một ngụm trà ấm rồi thư giãn chút nhé 🍵",
+            "Uống một ngụm trà ấm rồi thư giãn chút nhé.",
             "Mọi thứ thật êm dịu hôm nay, ghi chú lại việc nhỏ vào Widget nha.",
-            "Chạm nhẹ nút nhạc để chill cùng giai điệu yêu thích 🎵"
+            "Chạm nhẹ nút nhạc để chill cùng giai điệu yêu thích."
         )
         MascotMoodStyle.CYBER -> listOf(
-            "Hệ thống Kira OS đang đạt 100% phong độ! Pin ${telemetry.batteryPercent}% ⚡",
-            "Spotlight đã sẵn sàng — tìm app hay tính toán đều siêu tốc.",
-            "Muốn giấu app bí mật? Két riêng tư bảo vệ bằng mã PIN luôn sẵn sàng 🔒"
+            "Kira OS sẵn sàng chiến đấu! RAM đang dùng ${telemetry.ramUsedPercent}% • ${telemetry.refreshRateHz}Hz.",
+            "Bật chế độ Hiệu năng Pro trong Game Space để tập trung tối đa!",
+            "Muốn giấu app bí mật? Két riêng tư bảo vệ bằng mã PIN luôn sẵn sàng."
         )
         MascotMoodStyle.ZEN -> listOf(
-            "Giữ màn hình gọn gàng, tâm trí sẽ nhẹ nhàng hơn 🌿",
-            "Chạm đúp vùng trống nếu muốn mở nhanh lối tắt bạn đã cài nhé.",
-            "Chúc bạn một ngày thật bình yên và hiệu quả ✨"
+            "Giữ màn hình gọn gàng bằng Thư mục ứng dụng, tâm trí sẽ nhẹ nhàng hơn.",
+            "Chạm đúp đầu trang nếu muốn mở nhanh lối tắt bạn đã cài nhé.",
+            "Chúc bạn một ngày thật bình yên và hiệu quả."
         )
     }
     return pool[tapCount % pool.size]

@@ -5,157 +5,63 @@
       "description": "Active personalized Kira Launcher configuration synced per authenticated user.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Owner Firebase Auth UID."
-        },
-        "activePresetId": {
-          "type": "string",
-          "description": "Identifier of the currently applied built-in or custom preset."
-        },
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "activePresetId": { "type": "string", "description": "Identifier of the currently applied preset." },
         "themeStyle": {
           "type": "string",
-          "enum": ["SAKURA", "CYBER_NEON", "MATCHA", "STARLIGHT", "SUNSET", "MATERIAL_YOU"],
-          "description": "Selected Anime or Material You palette."
+          "enum": ["SAKURA", "CYBER_NEON", "MATCHA", "STARLIGHT", "SUNSET", "MATERIAL_YOU", "GAMING_MECHA", "OCEAN_SORA"],
+          "description": "Selected Anime, Gaming, or Material You palette."
         },
-        "darkMode": {
-          "type": "string",
-          "enum": ["SYSTEM", "LIGHT", "DARK"],
-          "description": "Dark theme preference."
-        },
-        "useDynamicColor": {
-          "type": "boolean",
-          "description": "Whether Android 12+ Material You dynamic color is enabled."
-        },
-        "gridColumns": {
-          "type": "integer",
-          "description": "Number of columns on the home grid (4 to 5)."
-        },
-        "gridRows": {
-          "type": "integer",
-          "description": "Number of rows on the home grid (4 to 7)."
-        },
-        "iconShape": {
-          "type": "string",
-          "enum": ["SQUIRCLE", "CIRCLE", "ROUNDED_SQUARE", "TEARDROP", "FLOWER"],
-          "description": "App icon mask shape."
-        },
-        "iconScale": {
-          "type": "number",
-          "description": "Scale factor for app icons (0.8 to 1.3)."
-        },
-        "showLabels": {
-          "type": "boolean",
-          "description": "Whether app labels are visible on home screen."
-        },
-        "glassBlurAlpha": {
-          "type": "number",
-          "description": "Translucent glass surface opacity (0.1 to 0.95)."
-        },
-        "wallpaperId": {
-          "type": "string",
-          "description": "Active built-in wallpaper identifier or custom marker."
-        },
-        "customWallpaperUri": {
-          "type": "string",
-          "description": "Optional persisted Photo Picker URI on device."
-        },
-        "dockPackages": {
-          "type": "array",
-          "description": "Ordered package names pinned in the floating dock (max 5)."
-        },
-        "pinnedHomePackages": {
-          "type": "array",
-          "description": "Ordered package names pinned on home workspace pages (max 40)."
-        },
-        "enabledWidgets": {
-          "type": "array",
-          "description": "Enabled Kira custom widget identifiers (max 10)."
-        },
-        "mascotEnabled": {
-          "type": "boolean",
-          "description": "Whether interactive mascot Kira-chan is shown on home screen."
-        },
-        "mascotMoodStyle": {
-          "type": "string",
-          "enum": ["CHEERFUL", "COZY", "CYBER", "ZEN"],
-          "description": "Personality tone of Kira-chan mascot."
-        },
-        "mascotPosX": {
-          "type": "number",
-          "description": "Normalized horizontal position of mascot (0.0 to 1.0)."
-        },
-        "mascotPosY": {
-          "type": "number",
-          "description": "Normalized vertical position of mascot (0.0 to 1.0)."
-        },
+        "darkMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "useDynamicColor": { "type": "boolean" },
+        "gridColumns": { "type": "integer" },
+        "gridRows": { "type": "integer" },
+        "iconShape": { "type": "string", "enum": ["SQUIRCLE", "CIRCLE", "ROUNDED_SQUARE", "TEARDROP", "FLOWER"] },
+        "iconScale": { "type": "number" },
+        "showLabels": { "type": "boolean" },
+        "glassBlurAlpha": { "type": "number" },
+        "wallpaperId": { "type": "string" },
+        "customWallpaperUri": { "type": "string" },
+        "dockPackages": { "type": "array" },
+        "pinnedHomePackages": { "type": "array" },
+        "enabledWidgets": { "type": "array" },
+        "mascotEnabled": { "type": "boolean" },
+        "mascotMoodStyle": { "type": "string", "enum": ["CHEERFUL", "COZY", "CYBER", "ZEN"] },
+        "mascotPosX": { "type": "number" },
+        "mascotPosY": { "type": "number" },
         "swipeUpAction": {
           "type": "string",
-          "enum": ["OPEN_DRAWER", "OPEN_SPOTLIGHT", "OPEN_PRESETS", "OPEN_VAULT", "TOGGLE_MINIMAL"],
-          "description": "Action executed on home swipe up."
+          "enum": ["OPEN_DRAWER", "OPEN_SPOTLIGHT", "OPEN_PRESETS", "OPEN_VAULT", "TOGGLE_MINIMAL", "OPEN_GAMESPACE"]
         },
         "swipeDownAction": {
           "type": "string",
-          "enum": ["OPEN_DRAWER", "OPEN_SPOTLIGHT", "OPEN_PRESETS", "OPEN_VAULT", "TOGGLE_MINIMAL"],
-          "description": "Action executed on home swipe down."
+          "enum": ["OPEN_DRAWER", "OPEN_SPOTLIGHT", "OPEN_PRESETS", "OPEN_VAULT", "TOGGLE_MINIMAL", "OPEN_GAMESPACE"]
         },
         "doubleTapAction": {
           "type": "string",
-          "enum": ["OPEN_DRAWER", "OPEN_SPOTLIGHT", "OPEN_PRESETS", "OPEN_VAULT", "TOGGLE_MINIMAL"],
-          "description": "Action executed on home double tap."
+          "enum": ["OPEN_DRAWER", "OPEN_SPOTLIGHT", "OPEN_PRESETS", "OPEN_VAULT", "TOGGLE_MINIMAL", "OPEN_GAMESPACE"]
         },
-        "vaultPinHash": {
+        "vaultPinHash": { "type": "string" },
+        "vaultSalt": { "type": "string" },
+        "hiddenPackages": { "type": "array" },
+        "gamePackages": { "type": "array", "description": "Optional manually pinned games in Game Space (max 40)." },
+        "gameProfile": {
           "type": "string",
-          "description": "Salted SHA-256 hash of private vault PIN, or empty string if unset."
+          "enum": ["BALANCED", "PRO_GAMER", "BATTERY_SAVER"],
+          "description": "Optional active Game Space performance profile."
         },
-        "vaultSalt": {
-          "type": "string",
-          "description": "Per-user salt for vault PIN hashing, or empty string if unset."
-        },
-        "hiddenPackages": {
-          "type": "array",
-          "description": "Package names hidden inside the private vault (max 60)."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp() on each update."
-        }
+        "recentPackages": { "type": "array", "description": "Optional list of recently launched package names (max 10)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "userId",
-        "activePresetId",
-        "themeStyle",
-        "darkMode",
-        "useDynamicColor",
-        "gridColumns",
-        "gridRows",
-        "iconShape",
-        "iconScale",
-        "showLabels",
-        "glassBlurAlpha",
-        "wallpaperId",
-        "customWallpaperUri",
-        "dockPackages",
-        "pinnedHomePackages",
-        "enabledWidgets",
-        "mascotEnabled",
-        "mascotMoodStyle",
-        "mascotPosX",
-        "mascotPosY",
-        "swipeUpAction",
-        "swipeDownAction",
-        "doubleTapAction",
-        "vaultPinHash",
-        "vaultSalt",
-        "hiddenPackages",
-        "createdAt",
-        "updatedAt"
+        "userId", "activePresetId", "themeStyle", "darkMode", "useDynamicColor",
+        "gridColumns", "gridRows", "iconShape", "iconScale", "showLabels",
+        "glassBlurAlpha", "wallpaperId", "customWallpaperUri", "dockPackages",
+        "pinnedHomePackages", "enabledWidgets", "mascotEnabled", "mascotMoodStyle",
+        "mascotPosX", "mascotPosY", "swipeUpAction", "swipeDownAction",
+        "doubleTapAction", "vaultPinHash", "vaultSalt", "hiddenPackages",
+        "createdAt", "updatedAt"
       ]
     },
     "UserPreset": {
@@ -163,104 +69,33 @@
       "description": "Custom saved Kira Launcher visual preset synced per user.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Owner Firebase Auth UID."
-        },
-        "name": {
-          "type": "string",
-          "description": "Display name of the custom preset (1 to 48 chars)."
-        },
-        "tagline": {
-          "type": "string",
-          "description": "Short description of the custom preset (0 to 100 chars)."
-        },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
         "themeStyle": {
           "type": "string",
-          "enum": ["SAKURA", "CYBER_NEON", "MATCHA", "STARLIGHT", "SUNSET", "MATERIAL_YOU"],
-          "description": "Theme style stored in the preset."
+          "enum": ["SAKURA", "CYBER_NEON", "MATCHA", "STARLIGHT", "SUNSET", "MATERIAL_YOU", "GAMING_MECHA", "OCEAN_SORA"]
         },
-        "darkMode": {
-          "type": "string",
-          "enum": ["SYSTEM", "LIGHT", "DARK"],
-          "description": "Dark mode setting stored in the preset."
-        },
-        "useDynamicColor": {
-          "type": "boolean",
-          "description": "Dynamic color toggle stored in the preset."
-        },
-        "gridColumns": {
-          "type": "integer",
-          "description": "Home grid columns (4 to 5)."
-        },
-        "gridRows": {
-          "type": "integer",
-          "description": "Home grid rows (4 to 7)."
-        },
-        "iconShape": {
-          "type": "string",
-          "enum": ["SQUIRCLE", "CIRCLE", "ROUNDED_SQUARE", "TEARDROP", "FLOWER"],
-          "description": "Icon mask shape stored in the preset."
-        },
-        "iconScale": {
-          "type": "number",
-          "description": "Icon scale factor (0.8 to 1.3)."
-        },
-        "showLabels": {
-          "type": "boolean",
-          "description": "Label visibility toggle."
-        },
-        "glassBlurAlpha": {
-          "type": "number",
-          "description": "Glass translucency factor (0.1 to 0.95)."
-        },
-        "wallpaperId": {
-          "type": "string",
-          "description": "Wallpaper identifier stored in the preset."
-        },
-        "enabledWidgets": {
-          "type": "array",
-          "description": "Enabled widget IDs stored in the preset (max 10)."
-        },
-        "mascotEnabled": {
-          "type": "boolean",
-          "description": "Whether mascot is enabled in this preset."
-        },
-        "mascotMoodStyle": {
-          "type": "string",
-          "enum": ["CHEERFUL", "COZY", "CYBER", "ZEN"],
-          "description": "Mascot personality style."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        }
+        "darkMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "useDynamicColor": { "type": "boolean" },
+        "gridColumns": { "type": "integer" },
+        "gridRows": { "type": "integer" },
+        "iconShape": { "type": "string", "enum": ["SQUIRCLE", "CIRCLE", "ROUNDED_SQUARE", "TEARDROP", "FLOWER"] },
+        "iconScale": { "type": "number" },
+        "showLabels": { "type": "boolean" },
+        "glassBlurAlpha": { "type": "number" },
+        "wallpaperId": { "type": "string" },
+        "enabledWidgets": { "type": "array" },
+        "mascotEnabled": { "type": "boolean" },
+        "mascotMoodStyle": { "type": "string", "enum": ["CHEERFUL", "COZY", "CYBER", "ZEN"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "userId",
-        "name",
-        "tagline",
-        "themeStyle",
-        "darkMode",
-        "useDynamicColor",
-        "gridColumns",
-        "gridRows",
-        "iconShape",
-        "iconScale",
-        "showLabels",
-        "glassBlurAlpha",
-        "wallpaperId",
-        "enabledWidgets",
-        "mascotEnabled",
-        "mascotMoodStyle",
-        "createdAt",
-        "updatedAt"
+        "userId", "name", "tagline", "themeStyle", "darkMode", "useDynamicColor",
+        "gridColumns", "gridRows", "iconShape", "iconScale", "showLabels",
+        "glassBlurAlpha", "wallpaperId", "enabledWidgets", "mascotEnabled",
+        "mascotMoodStyle", "createdAt", "updatedAt"
       ]
     },
     "QuickNote": {
@@ -268,42 +103,28 @@
       "description": "Short synced note or checklist item shown on Kira Quick Note Widget.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Owner Firebase Auth UID."
-        },
-        "content": {
-          "type": "string",
-          "description": "Note text content (1 to 160 chars)."
-        },
-        "completed": {
-          "type": "boolean",
-          "description": "Whether the quick note item is checked off."
-        },
-        "accentTag": {
-          "type": "string",
-          "enum": ["SAKURA", "SORA", "GOLD", "MATCHA"],
-          "description": "Visual accent badge color."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp()."
-        }
+        "userId": { "type": "string" },
+        "content": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "accentTag": { "type": "string", "enum": ["SAKURA", "SORA", "GOLD", "MATCHA"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "content",
-        "completed",
-        "accentTag",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "content", "completed", "accentTag", "createdAt", "updatedAt"]
+    },
+    "AppFolder": {
+      "title": "AppFolder",
+      "description": "Custom home screen folder grouping user-selected apps.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "accentTag": { "type": "string", "enum": ["SAKURA", "SORA", "GOLD", "MATCHA"] },
+        "packages": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "accentTag", "packages", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -317,7 +138,11 @@
     },
     "/users/{userId}/quickNotes/{noteId}": {
       "schema": { "$ref": "#/entities/QuickNote" },
-      "description": "Quick notes displayed on the Kira home screen widget for the authenticated user."
+      "description": "Quick notes displayed on the Kira home screen widget."
+    },
+    "/users/{userId}/folders/{folderId}": {
+      "schema": { "$ref": "#/entities/AppFolder" },
+      "description": "Custom home screen app folders belonging to the authenticated user."
     }
   }
 }

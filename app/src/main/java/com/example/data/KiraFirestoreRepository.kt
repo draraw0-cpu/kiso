@@ -2,7 +2,9 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.model.AppFolder
 import com.example.model.BuiltInPresets
+import com.example.model.GameProfile
 import com.example.model.LauncherConfig
 import com.example.model.NoteAccentTag
 import com.example.model.QuickNote
@@ -49,6 +51,9 @@ class KiraFirestoreRepository(private val db: FirebaseFirestore) {
 
     private fun notesColRef(uid: String) =
         db.collection("users").document(uid).collection("quickNotes")
+
+    private fun foldersColRef(uid: String) =
+        db.collection("users").document(uid).collection("folders")
 
     fun observeLauncherConfig(): Flow<LauncherConfig?> = flow {
         val uid = requireUserId()
@@ -111,10 +116,13 @@ class KiraFirestoreRepository(private val db: FirebaseFirestore) {
                 "mascotPosY" to 0.24,
                 "swipeUpAction" to "OPEN_DRAWER",
                 "swipeDownAction" to "OPEN_SPOTLIGHT",
-                "doubleTapAction" to "OPEN_VAULT",
+                "doubleTapAction" to "OPEN_GAMESPACE",
                 "vaultPinHash" to "",
                 "vaultSalt" to "",
                 "hiddenPackages" to emptyList<String>(),
+                "gamePackages" to emptyList<String>(),
+                "gameProfile" to GameProfile.BALANCED.name,
+                "recentPackages" to emptyList<String>(),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -312,6 +320,109 @@ class KiraFirestoreRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             require(noteId.isNotBlank())
             val docRef = notesColRef(uid).document(noteId)
+            docPath = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // ---- Home App Folders ----
+    fun observeFolders(): Flow<List<AppFolder>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/folders"
+        emitAll(
+            foldersColRef(uid)
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(AppFolder::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun createFolder(
+        name: String,
+        accentTag: NoteAccentTag,
+        packages: List<String>
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/folders"
+        return try {
+            val uid = requireUserId()
+            val cleanName = name.trim().take(32)
+            require(cleanName.isNotEmpty()) { "Tên thư mục không được để trống" }
+            val docRef = foldersColRef(uid).document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "name" to cleanName,
+                "accentTag" to accentTag.name,
+                "packages" to packages.distinct().take(24),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateFolder(
+        folderId: String,
+        name: String,
+        accentTag: NoteAccentTag,
+        packages: List<String>
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/folders/$folderId"
+        return try {
+            val uid = requireUserId()
+            require(folderId.isNotBlank())
+            val cleanName = name.trim().take(32)
+            require(cleanName.isNotEmpty()) { "Tên thư mục không được để trống" }
+            val docRef = foldersColRef(uid).document(folderId)
+            docPath = docRef.path
+            docRef.update(
+                mapOf(
+                    "name" to cleanName,
+                    "accentTag" to accentTag.name,
+                    "packages" to packages.distinct().take(24),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteFolder(folderId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/folders/$folderId"
+        return try {
+            val uid = requireUserId()
+            require(folderId.isNotBlank())
+            val docRef = foldersColRef(uid).document(folderId)
             docPath = docRef.path
             docRef.delete().await()
             Result.success(Unit)

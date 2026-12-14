@@ -11,6 +11,8 @@ object SpotlightEngine {
     private val numberFormat = DecimalFormat("#,##0.####")
 
     private val quickCommands = listOf(
+        SpotlightResult.QuickCommand("gamespace", "Mở Không gian Trò chơi", "Tối ưu RAM, theo dõi °C/Hz & thư viện game"),
+        SpotlightResult.QuickCommand("edge_panel", "Mở Bảng công cụ nhanh", "Đèn pin, âm lượng, Wi-Fi, Bluetooth & gần đây"),
         SpotlightResult.QuickCommand("presets", "Mở Studio Preset 1 Chạm", "Đổi toàn bộ theme, hình nền & widget"),
         SpotlightResult.QuickCommand("customizer", "Tùy biến Kira Launcher", "Lưới, kiểu icon, cử chỉ & Material You"),
         SpotlightResult.QuickCommand("vault", "Mở Két Ẩn Ứng Dụng", "Bảo vệ ứng dụng riêng tư bằng mã PIN"),

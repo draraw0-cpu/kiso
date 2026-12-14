@@ -27,11 +27,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -52,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -66,14 +70,18 @@ import kotlinx.coroutines.launch
 fun AppDrawerOverlay(
     config: LauncherConfig,
     visibleApps: List<InstalledAppInfo>,
+    recentApps: List<InstalledAppInfo>,
     onDismiss: () -> Unit,
+    onOpenGameSpace: () -> Unit,
     onOpenVault: () -> Unit,
     onOpenCustomizer: () -> Unit,
     onLaunchApp: (String) -> Unit,
     onPinToHome: (String) -> Unit,
     onToggleDock: (String) -> Unit,
+    onAddToGameSpace: (String) -> Unit,
     onHideInVault: (String) -> Unit,
     onOpenAppInfo: (String) -> Unit,
+    onUninstallApp: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onDismiss)
@@ -84,6 +92,13 @@ fun AppDrawerOverlay(
 
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+
+    val categoryCounts = remember(visibleApps) {
+        AppCategory.entries.associateWith { cat ->
+            if (cat == AppCategory.ALL) visibleApps.size
+            else visibleApps.count { it.category == cat }
+        }
+    }
 
     val filteredApps by remember(visibleApps, searchQuery, selectedCategory) {
         derivedStateOf {
@@ -103,8 +118,10 @@ fun AppDrawerOverlay(
             .sorted()
     }
 
+    val iconShape = remember(config.iconShape) { config.resolvedIconShape() }
+
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         modifier = modifier
             .fillMaxSize()
             .testTag("app_drawer_overlay")
@@ -142,7 +159,10 @@ fun AppDrawerOverlay(
                         .weight(1f)
                         .testTag("drawer_search_input")
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                IconButton(onClick = onOpenGameSpace, modifier = Modifier.testTag("drawer_gamespace_btn")) {
+                    Icon(Icons.Rounded.SportsEsports, contentDescription = "Không gian Trò chơi", tint = MaterialTheme.colorScheme.tertiary)
+                }
                 IconButton(onClick = onOpenVault, modifier = Modifier.testTag("drawer_vault_btn")) {
                     Icon(Icons.Rounded.Lock, contentDescription = "Mở Két riêng tư", tint = MaterialTheme.colorScheme.primary)
                 }
@@ -154,15 +174,61 @@ fun AppDrawerOverlay(
                 }
             }
 
-            // Auto-Categorized Material 3 Filter Chips
+            // Recent Apps Strip
+            if (recentApps.isNotEmpty() && searchQuery.isBlank() && selectedCategory == AppCategory.ALL) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Mở gần đây",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(recentApps, key = { "recent_${it.packageName}" }) { app ->
+                                AppIconTile(
+                                    app = app,
+                                    iconShape = iconShape,
+                                    iconSize = 46.dp,
+                                    showLabel = true,
+                                    onLightWallpaperLabelShadow = false,
+                                    onClick = {
+                                        onLaunchApp(app.packageName)
+                                        onDismiss()
+                                    },
+                                    onLongClick = { selectedApp = app },
+                                    modifier = Modifier.width(68.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Auto-Categorized Material 3 Filter Chips (including Games!)
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier.padding(vertical = 6.dp)
             ) {
                 items(AppCategory.entries) { category ->
-                    val count = if (category == AppCategory.ALL) visibleApps.size
-                    else visibleApps.count { it.category == category }
+                    val count = categoryCounts[category] ?: 0
                     FilterChip(
                         selected = selectedCategory == category,
                         onClick = { selectedCategory = category },
@@ -198,15 +264,15 @@ fun AppDrawerOverlay(
                         state = gridState,
                         columns = GridCells.Fixed(config.gridColumns.coerceIn(4, 5)),
                         contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         items(filteredApps, key = { it.packageName }) { app ->
                             AppIconTile(
                                 app = app,
-                                iconShape = config.resolvedIconShape(),
-                                iconSize = 54.dp,
+                                iconShape = iconShape,
+                                iconSize = 52.dp,
                                 showLabel = true,
                                 onLightWallpaperLabelShadow = false,
                                 onClick = {
@@ -244,7 +310,7 @@ fun AppDrawerOverlay(
                                             (it.label.firstOrNull()?.uppercaseChar() ?: '#') == letter
                                         }
                                         if (idx >= 0) {
-                                            scope.launch { gridState.animateScrollToItem(idx) }
+                                            scope.launch { gridState.scrollToItem(idx) }
                                         }
                                     }
                                     .padding(horizontal = 4.dp, vertical = 1.dp)
@@ -261,7 +327,7 @@ fun AppDrawerOverlay(
             onDismissRequest = { selectedApp = null },
             title = { Text(app.label) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     DrawerActionItem(Icons.Rounded.Home, "Ghim ra màn hình chính") {
                         onPinToHome(app.packageName)
                         selectedApp = null
@@ -273,12 +339,24 @@ fun AppDrawerOverlay(
                         onToggleDock(app.packageName)
                         selectedApp = null
                     }
+                    DrawerActionItem(Icons.Rounded.SportsEsports, "Thêm vào Không gian Trò chơi") {
+                        onAddToGameSpace(app.packageName)
+                        selectedApp = null
+                    }
                     DrawerActionItem(Icons.Rounded.Lock, "Ẩn vào Két riêng tư") {
                         onHideInVault(app.packageName)
                         selectedApp = null
                     }
                     DrawerActionItem(Icons.Rounded.Info, "Thông tin ứng dụng") {
                         onOpenAppInfo(app.packageName)
+                        selectedApp = null
+                    }
+                    DrawerActionItem(
+                        icon = Icons.Rounded.DeleteForever,
+                        label = "Gỡ cài đặt ứng dụng",
+                        tint = MaterialTheme.colorScheme.error
+                    ) {
+                        onUninstallApp(app.packageName)
                         selectedApp = null
                     }
                 }
@@ -294,6 +372,7 @@ fun AppDrawerOverlay(
 private fun DrawerActionItem(
     icon: ImageVector,
     label: String,
+    tint: Color = MaterialTheme.colorScheme.primary,
     onClick: () -> Unit
 ) {
     Row(
@@ -301,10 +380,10 @@ private fun DrawerActionItem(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge)
     }
