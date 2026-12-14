@@ -67,11 +67,17 @@ fun CustomizerScreen(
     config: LauncherConfig,
     layoutMode: HomeLayoutMode,
     showDynamicIsland: Boolean,
+    installedIconPacks: List<com.example.data.InstalledIconPack>,
+    selectedIconPack: String,
+    monochromeIcons: Boolean,
     userEmail: String?,
     onDismiss: () -> Unit,
     onOpenHomeSettings: () -> Unit,
     onLayoutModeChange: (HomeLayoutMode) -> Unit,
     onShowDynamicIslandChange: (Boolean) -> Unit,
+    onSelectIconPack: (String) -> Unit,
+    onRefreshIconPacks: () -> Unit,
+    onMonochromeIconsChange: (Boolean) -> Unit,
     onRequestAddSystemWidget: () -> Unit,
     onThemeStyleChange: (ThemeStyle) -> Unit,
     onDarkModeChange: (DarkModeOption) -> Unit,
@@ -339,6 +345,64 @@ fun CustomizerScreen(
                         checked = config.showLabels,
                         onCheckedChange = onShowLabelsChange
                     )
+                }
+            }
+
+            // Real 3rd-Party Android Icon Pack & Material You Monochrome Section
+            item("icon_pack_section") {
+                SettingsCard(title = "Gói Icon Pack thật & Icon Đơn Sắc Material You") {
+                    SwitchRow(
+                        title = "Icon đơn sắc theo chủ đề (Android 13+)",
+                        subtitle = "Đồng bộ màu toàn bộ biểu tượng theo bảng màu & hình nền hiện tại",
+                        checked = monochromeIcons,
+                        onCheckedChange = onMonochromeIconsChange
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Gói Icon Pack đã cài (${installedIconPacks.size})",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        OutlinedButton(
+                            onClick = onRefreshIconPacks,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("refresh_icon_packs_btn")
+                        ) {
+                            Text("Quét lại", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedIconPack.isBlank(),
+                            onClick = { onSelectIconPack("") },
+                            label = { Text("Mặc định hệ thống") },
+                            modifier = Modifier.testTag("icon_pack_system")
+                        )
+                        installedIconPacks.forEach { pack ->
+                            FilterChip(
+                                selected = selectedIconPack == pack.packageName,
+                                onClick = { onSelectIconPack(pack.packageName) },
+                                label = { Text(pack.label) },
+                                modifier = Modifier.testTag("icon_pack_${pack.packageName}")
+                            )
+                        }
+                    }
+                    if (installedIconPacks.isEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Hỗ trợ các gói Icon Pack chuẩn Nova / Lawnchair / ADW từ Google Play (như Delta, Whicons, CandyCons, Pixel Icon Pack…). Cài đặt rồi nhấn Quét lại!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 

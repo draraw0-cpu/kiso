@@ -9,20 +9,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -39,7 +33,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
@@ -58,7 +51,6 @@ import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +59,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,14 +71,15 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.HomeLayoutMode
+import com.example.data.HostedWidgetSpec
 import com.example.data.KiraAppWidgetController
 import com.example.model.AppFolder
 import com.example.model.DeviceTelemetry
@@ -97,26 +89,25 @@ import com.example.model.LauncherConfig
 import com.example.model.NoteAccentTag
 import com.example.model.QuickNote
 import com.example.ui.LauncherOverlay
-import com.example.ui.components.AnimeMusicWidget
 import com.example.ui.components.AppIconTile
-import com.example.ui.components.BatterySystemWidget
+import com.example.ui.components.DraggableHomeAppGrid
 import com.example.ui.components.FolderEditorDialog
 import com.example.ui.components.FolderHomeTile
 import com.example.ui.components.FolderPopupDialog
-import com.example.ui.components.GameSpaceMiniWidget
-import com.example.ui.components.HostedSystemWidgetCard
+import com.example.ui.components.HomeDragController
+import com.example.ui.components.HomeDragFloatingOverlay
 import com.example.ui.components.KiraDynamicIsland
 import com.example.ui.components.KiraMascotOverlay
-import com.example.ui.components.KiraNotesWidget
-import com.example.ui.theme.shapeForIconStyle
+import com.example.ui.components.TopDropAction
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Flagship, zero-clutter Home Workspace:
- * - Page 0 (Swipe Right): Kira Smart Shelf (Real Android System Widgets + Kira Widgets + Recent Apps)
- * - Page 1 (Default Hero Home): Pure, breathable 1-screen Home — Frameless Editorial Clock + Dynamic Island + Clean Grid (or 1-hand Kira Flow mode) + Unified Search/Dock!
- * - Page 2+ (Swipe Left): Extra clean app pages.
- * Swipe UP anywhere on Hero Home -> App Drawer; Swipe DOWN anywhere -> Universal Spotlight!
+ * Kira Launcher 3.0 Spatial 3-Zone Home Workspace:
+ * - Page 0 (Swipe Right): Kira Smart Shelf (Resizable Real Android Widgets + Game Space + Notes)
+ * - Page 1 (Default Hero Home): Breathable Flagship Home with true Direct Drag-and-Drop Grid,
+ *   live Folder Merge, Top Drop-Zone Bar, or 1-Hand Kira Flow mode
+ * - Page 2+ (Swipe Left): Extra clean app pages
+ * - Continuous finger-tracking vertical drag drives GPU App Drawer (up) & Spotlight (down) at 120Hz!
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -129,7 +120,7 @@ fun HomeWorkspaceScreen(
     recentApps: List<InstalledAppInfo>,
     gameApps: List<InstalledAppInfo>,
     folders: List<AppFolder>,
-    hostedWidgetIds: List<Int>,
+    hostedWidgets: List<HostedWidgetSpec>,
     appWidgetController: KiraAppWidgetController,
     telemetryFlow: StateFlow<DeviceTelemetry>,
     quickNotes: List<QuickNote>,
@@ -140,11 +131,13 @@ fun HomeWorkspaceScreen(
     onToggleLayoutMode: () -> Unit,
     onToggleFlashlight: () -> Unit,
     onRequestAddSystemWidget: () -> Unit,
+    onCycleSystemWidgetSize: (Int) -> Unit,
     onRemoveSystemWidget: (Int) -> Unit,
     onOpenOverlay: (LauncherOverlay) -> Unit,
     onOpenEdgePanel: () -> Unit,
-    onExecuteSwipeUp: () -> Unit,
-    onExecuteSwipeDown: () -> Unit,
+    onVerticalDragStart: () -> Unit,
+    onVerticalDragDelta: (Float) -> Unit,
+    onVerticalDragEnd: () -> Unit,
     onExecuteDoubleTap: () -> Unit,
     onLaunchApp: (String) -> Unit,
     onLaunchGame: (String) -> Unit,
@@ -154,6 +147,8 @@ fun HomeWorkspaceScreen(
     onUnpinHomeApp: (String) -> Unit,
     onToggleDockApp: (String) -> Unit,
     onHideInVault: (String) -> Unit,
+    onReorderHeroApps: (List<String>) -> Unit,
+    onMergeAppsIntoFolder: (sourcePkg: String, targetPkg: String) -> Unit,
     onCreateFolder: (String, NoteAccentTag, List<String>) -> Unit,
     onUpdateFolder: (String, String, NoteAccentTag, List<String>) -> Unit,
     onDeleteFolder: (String) -> Unit,
@@ -181,7 +176,7 @@ fun HomeWorkspaceScreen(
         if (resolved.isNotEmpty()) resolved else visibleApps.filterNot { it.packageName in dockSet }.take(12)
     }
 
-    val heroCapacity = (config.gridColumns * 2).coerceAtMost(10)
+    val heroCapacity = (config.gridColumns * 3).coerceAtMost(15)
     val heroApps = remember(pinnedApps, heroCapacity) { pinnedApps.take(heroCapacity) }
     val extraPages = remember(pinnedApps, heroCapacity, config.gridColumns, config.gridRows) {
         val rest = pinnedApps.drop(heroCapacity)
@@ -189,9 +184,9 @@ fun HomeWorkspaceScreen(
         if (rest.isEmpty()) emptyList() else rest.chunked(perPage)
     }
 
-    // Page 0 = Kira Smart Shelf | Page 1 = Main Hero Home | Page 2+ = Extra App Pages
     val totalPages = 2 + extraPages.size
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { totalPages })
+    val dragController = remember { HomeDragController() }
 
     var selectedAppForMenu by remember { mutableStateOf<InstalledAppInfo?>(null) }
     var activeFolderPopup by remember { mutableStateOf<AppFolder?>(null) }
@@ -219,8 +214,8 @@ fun HomeWorkspaceScreen(
                     scaleY = editScale
                 }
         ) {
-            // Optional Sleek Dynamic Island Pill (centered, unobtrusive, replaces cluttered top toolbar!)
-            if (!minimalMode && showDynamicIsland) {
+            // Sleek Dynamic Island Pill (hidden while dragging an icon so top Drop-Zone Bar is clear!)
+            if (!minimalMode && showDynamicIsland && !dragController.isDragging) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -266,9 +261,10 @@ fun HomeWorkspaceScreen(
                 }
             }
 
-            // Main Horizontal Pager: [0: Kira Shelf] <-> [1: Hero Home] <-> [2+: Extra Pages]
+            // Main Horizontal Pager: [0: Smart Shelf] <-> [1: Hero Home] <-> [2+: Extra Pages]
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = !dragController.isDragging,
                 beyondViewportPageCount = 1,
                 modifier = Modifier
                     .weight(1f)
@@ -288,7 +284,6 @@ fun HomeWorkspaceScreen(
                         }
                     }
 
-                    // PAGE 0 (Swipe Right): KIRA SMART SHELF (Real Android Widgets + Kira Widgets)
                     page == 0 -> {
                         KiraSmartShelfPage(
                             config = config,
@@ -296,11 +291,12 @@ fun HomeWorkspaceScreen(
                             gameApps = gameApps,
                             recentApps = recentApps,
                             quickNotes = quickNotes,
-                            hostedWidgetIds = hostedWidgetIds,
+                            hostedWidgets = hostedWidgets,
                             appWidgetController = appWidgetController,
                             glassAlpha = glassAlpha,
                             editMode = editMode,
                             onAddSystemWidget = onRequestAddSystemWidget,
+                            onCycleWidgetSize = onCycleSystemWidgetSize,
                             onRemoveSystemWidget = onRemoveSystemWidget,
                             onOpenGameSpace = { onOpenOverlay(LauncherOverlay.GAMESPACE) },
                             onOpenPresets = { onOpenOverlay(LauncherOverlay.PRESETS) },
@@ -317,7 +313,6 @@ fun HomeWorkspaceScreen(
                         )
                     }
 
-                    // PAGE 1 (DEFAULT HERO HOME): PURE, ZERO-SCROLL, BREATHABLE FLAGSHIP HOME!
                     page == 1 -> {
                         if (layoutMode == HomeLayoutMode.KIRA_FLOW) {
                             KiraFlowOneHandPage(
@@ -325,7 +320,6 @@ fun HomeWorkspaceScreen(
                                 favoriteApps = pinnedApps.take(8),
                                 allVisibleApps = visibleApps,
                                 folders = folders,
-                                appsByPkg = appsByPkg,
                                 iconShape = iconShape,
                                 onClockClick = onOpenClock,
                                 onLaunchApp = onLaunchApp,
@@ -344,36 +338,40 @@ fun HomeWorkspaceScreen(
                                 appsByPkg = appsByPkg,
                                 iconShape = iconShape,
                                 iconDp = iconDp,
+                                dragController = dragController,
                                 onClockClick = onOpenClock,
                                 onLaunchApp = onLaunchApp,
-                                onLongPressApp = { selectedAppForMenu = it },
+                                onQuickMenuApp = { selectedAppForMenu = it },
+                                onReorderCommitted = onReorderHeroApps,
+                                onMergeIntoFolder = onMergeAppsIntoFolder,
+                                onDropAction = { action, app ->
+                                    when (action) {
+                                        TopDropAction.UNPIN -> onUnpinHomeApp(app.packageName)
+                                        TopDropAction.APP_INFO -> onOpenAppInfo(app.packageName)
+                                        TopDropAction.UNINSTALL -> onUninstallApp(app.packageName)
+                                    }
+                                },
                                 onOpenFolder = { activeFolderPopup = it },
-                                onSwipeUp = onExecuteSwipeUp,
-                                onSwipeDown = onExecuteSwipeDown,
+                                onVerticalDragStart = onVerticalDragStart,
+                                onVerticalDragDelta = onVerticalDragDelta,
+                                onVerticalDragEnd = onVerticalDragEnd,
                                 onDoubleTap = onExecuteDoubleTap,
                                 onLongPressEmpty = { onToggleEditMode(!editMode) }
                             )
                         }
                     }
 
-                    // PAGE 2+ (Swipe Left): Extra Clean App Grid Pages
                     else -> {
                         val pageApps = extraPages.getOrNull(page - 2).orEmpty()
-                        var verticalDrag by remember { mutableFloatStateOf(0f) }
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(config.swipeUpAction, config.swipeDownAction) {
+                                .pointerInput(Unit) {
                                     detectVerticalDragGestures(
-                                        onDragStart = { verticalDrag = 0f },
-                                        onDragEnd = {
-                                            when {
-                                                verticalDrag < -75f -> onExecuteSwipeUp()
-                                                verticalDrag > 75f -> onExecuteSwipeDown()
-                                            }
-                                            verticalDrag = 0f
-                                        }
-                                    ) { _, drag -> verticalDrag += drag }
+                                        onDragStart = { onVerticalDragStart() },
+                                        onDragEnd = { onVerticalDragEnd() },
+                                        onDragCancel = { onVerticalDragEnd() }
+                                    ) { _, drag -> onVerticalDragDelta(drag) }
                                 }
                                 .pointerInput(editMode) {
                                     detectTapGestures(
@@ -410,9 +408,8 @@ fun HomeWorkspaceScreen(
                 }
             }
 
-            // Minimal Page Dots + Unified Bottom Search/Dock (only shown on Classic Grid & Extra pages, hidden in minimalMode)
+            // Clean Page Dots + Unified Search Pill + Translucent Glass Dock
             if (!minimalMode && (layoutMode == HomeLayoutMode.CLASSIC_GRID || pagerState.currentPage != 1)) {
-                // Clean subtle page indicator (left dot = Shelf icon, middle = Hero, right = extra)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -435,11 +432,10 @@ fun HomeWorkspaceScreen(
                     }
                 }
 
-                // Single Sleek Search Pill (no duplicate top bar!)
                 if (pagerState.currentPage >= 1) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = (glassAlpha * 0.92f).coerceIn(0.45f, 0.90f)),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = (glassAlpha * 0.90f).coerceIn(0.45f, 0.88f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 4.dp)
@@ -499,22 +495,19 @@ fun HomeWorkspaceScreen(
                     }
                 }
 
-                // Clean Floating Dock (Swipe up on Dock -> Drawer)
-                var dockDrag by remember { mutableFloatStateOf(0f) }
+                // Floating Glass Dock (Swipe UP continuously tracks App Drawer!)
                 Surface(
                     shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = (glassAlpha * 0.90f).coerceIn(0.42f, 0.88f)),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = (glassAlpha * 0.88f).coerceIn(0.42f, 0.86f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .pointerInput(config.swipeUpAction) {
+                        .pointerInput(Unit) {
                             detectVerticalDragGestures(
-                                onDragStart = { dockDrag = 0f },
-                                onDragEnd = {
-                                    if (dockDrag < -50f) onExecuteSwipeUp()
-                                    dockDrag = 0f
-                                }
-                            ) { _, drag -> dockDrag += drag }
+                                onDragStart = { onVerticalDragStart() },
+                                onDragEnd = { onVerticalDragEnd() },
+                                onDragCancel = { onVerticalDragEnd() }
+                            ) { _, drag -> onVerticalDragDelta(drag) }
                         }
                         .testTag("floating_dock")
                 ) {
@@ -556,8 +549,8 @@ fun HomeWorkspaceScreen(
             }
         }
 
-        // Optional Interactive Kira-chan Mascot (only if user explicitly turned it on!)
-        if (config.mascotEnabled && !minimalMode && !editMode && pagerState.currentPage == 1) {
+        // Optional Anime Companion Mascot (off by default, respects user toggle)
+        if (config.mascotEnabled && !minimalMode && !editMode && !dragController.isDragging && pagerState.currentPage == 1) {
             KiraMascotOverlay(
                 posX = config.mascotPosX.toFloat(),
                 posY = config.mascotPosY.toFloat(),
@@ -570,9 +563,16 @@ fun HomeWorkspaceScreen(
             )
         }
 
-        // Sleek Home Edit Mode Action Bar (Long-press anywhere on Home to customize!)
+        // Full-Screen Floating Drag Overlay + Top Drop-Action Bar
+        HomeDragFloatingOverlay(
+            dragController = dragController,
+            iconShape = iconShape,
+            iconSize = iconDp
+        )
+
+        // Sleek Home Edit Mode Action Bar
         AnimatedVisibility(
-            visible = editMode,
+            visible = editMode && !dragController.isDragging,
             enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it },
             modifier = Modifier
@@ -654,7 +654,7 @@ fun HomeWorkspaceScreen(
         )
     }
 
-    // Long-press App Context Action Dialog
+    // Quick Context Menu (triggered when long-pressing without dragging or from Dock/Flow)
     selectedAppForMenu?.let { app ->
         val isInDock = app.packageName in config.dockPackages
         AlertDialog(
@@ -715,7 +715,7 @@ fun HomeWorkspaceScreen(
 }
 
 @Composable
-private fun FramelessEditorialClock(
+fun FramelessEditorialClock(
     telemetry: DeviceTelemetry,
     onClockClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -752,9 +752,6 @@ private fun FramelessEditorialClock(
     }
 }
 
-/**
- * Pure, breathable 1-screen Hero Page (ZERO vertical scrolling -> Swipe Up/Down gestures work everywhere instantly!)
- */
 @Composable
 private fun HeroAirGridPage(
     telemetry: DeviceTelemetry,
@@ -763,32 +760,30 @@ private fun HeroAirGridPage(
     folders: List<AppFolder>,
     appsByPkg: Map<String, InstalledAppInfo>,
     iconShape: IconShapeStyle,
-    iconDp: androidx.compose.ui.unit.Dp,
+    iconDp: Dp,
+    dragController: HomeDragController,
     onClockClick: () -> Unit,
     onLaunchApp: (String) -> Unit,
-    onLongPressApp: (InstalledAppInfo) -> Unit,
+    onQuickMenuApp: (InstalledAppInfo) -> Unit,
+    onReorderCommitted: (List<String>) -> Unit,
+    onMergeIntoFolder: (sourcePkg: String, targetPkg: String) -> Unit,
+    onDropAction: (TopDropAction, InstalledAppInfo) -> Unit,
     onOpenFolder: (AppFolder) -> Unit,
-    onSwipeUp: () -> Unit,
-    onSwipeDown: () -> Unit,
+    onVerticalDragStart: () -> Unit,
+    onVerticalDragDelta: (Float) -> Unit,
+    onVerticalDragEnd: () -> Unit,
     onDoubleTap: () -> Unit,
     onLongPressEmpty: () -> Unit
 ) {
-    var verticalDrag by remember { mutableFloatStateOf(0f) }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(config.swipeUpAction, config.swipeDownAction) {
+            .pointerInput(Unit) {
                 detectVerticalDragGestures(
-                    onDragStart = { verticalDrag = 0f },
-                    onDragEnd = {
-                        when {
-                            verticalDrag < -70f -> onSwipeUp()
-                            verticalDrag > 70f -> onSwipeDown()
-                        }
-                        verticalDrag = 0f
-                    }
-                ) { _, drag -> verticalDrag += drag }
+                    onDragStart = { onVerticalDragStart() },
+                    onDragEnd = { onVerticalDragEnd() },
+                    onDragCancel = { onVerticalDragEnd() }
+                ) { _, drag -> onVerticalDragDelta(drag) }
             }
             .pointerInput(config.doubleTapAction) {
                 detectTapGestures(
@@ -799,7 +794,6 @@ private fun HeroAirGridPage(
             .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top Frameless Clock (generous whitespace, zero heavy box)
         Box(modifier = Modifier.padding(top = 18.dp)) {
             FramelessEditorialClock(
                 telemetry = telemetry,
@@ -807,10 +801,8 @@ private fun HeroAirGridPage(
             )
         }
 
-        // Open Wallpaper Breathing Space
         Spacer(modifier = Modifier.weight(1f))
 
-        // Bottom-Anchored Thumb-Reachable Folders + Crisp App Grid
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.padding(bottom = 10.dp)
@@ -827,405 +819,19 @@ private fun HeroAirGridPage(
                 }
             }
 
-            heroApps.chunked(config.gridColumns).forEach { rowApps ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    rowApps.forEach { app ->
-                        AppIconTile(
-                            app = app,
-                            iconShape = iconShape,
-                            iconSize = iconDp,
-                            showLabel = config.showLabels,
-                            onClick = { onLaunchApp(app.packageName) },
-                            onLongClick = { onLongPressApp(app) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    repeat(config.gridColumns - rowApps.size) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Niagara-inspired One-Handed Ergonomic Mode ("Kira Flow"):
- * Favorites list on the left + smooth drag-to-filter A-Z thumb scroller on the right edge!
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun KiraFlowOneHandPage(
-    telemetry: DeviceTelemetry,
-    favoriteApps: List<InstalledAppInfo>,
-    allVisibleApps: List<InstalledAppInfo>,
-    folders: List<AppFolder>,
-    appsByPkg: Map<String, InstalledAppInfo>,
-    iconShape: IconShapeStyle,
-    onClockClick: () -> Unit,
-    onLaunchApp: (String) -> Unit,
-    onLongPressApp: (InstalledAppInfo) -> Unit,
-    onOpenFolder: (AppFolder) -> Unit,
-    onOpenSpotlight: () -> Unit,
-    onToggleEditMode: () -> Unit,
-    onDoubleTap: () -> Unit
-) {
-    var activeLetter by remember { mutableStateOf<Char?>(null) }
-    val alphabet = remember(allVisibleApps) {
-        allVisibleApps.map { it.label.firstOrNull()?.uppercaseChar() ?: '#' }.distinct().sorted()
-    }
-    val displayedApps = remember(activeLetter, favoriteApps, allVisibleApps) {
-        if (activeLetter == null) favoriteApps
-        else allVisibleApps.filter { (it.label.firstOrNull()?.uppercaseChar() ?: '#') == activeLetter }
-    }
-    val shape = remember(iconShape) { shapeForIconStyle(iconShape) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = { onDoubleTap() },
-                    onLongPress = { onToggleEditMode() }
-                )
-            }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 22.dp, end = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-            ) {
-                Spacer(modifier = Modifier.height(14.dp))
-                FramelessEditorialClock(
-                    telemetry = telemetry,
-                    onClockClick = onClockClick
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                if (activeLetter != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary
-                        ) {
-                            Text(
-                                text = activeLetter.toString(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                            )
-                        }
-                        TextButton(onClick = { activeLetter = null }) {
-                            Text("Về Yêu thích", color = Color.White)
-                        }
-                    }
-                } else if (folders.isNotEmpty()) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 10.dp)
-                    ) {
-                        items(folders, key = { it.id }) { folder ->
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color(0xAA141624),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { onOpenFolder(folder) }
-                            ) {
-                                Text(
-                                    text = "${folder.name} (${folder.packages.size})",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(displayedApps, key = { it.packageName }) { app ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0x550D101B))
-                                .combinedClickable(
-                                    onClick = { onLaunchApp(app.packageName) },
-                                    onLongClick = { onLongPressApp(app) }
-                                )
-                                .padding(horizontal = 12.dp, vertical = 9.dp)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(shape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            ) {
-                                if (app.icon != null) {
-                                    Image(
-                                        bitmap = app.icon,
-                                        contentDescription = app.label,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Text(app.label.take(1).uppercase(), fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Text(
-                                text = app.label,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    item("flow_spotlight_pill") {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color(0x99121524),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable(onClick = onOpenSpotlight)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Tìm kiếm tất cả ứng dụng…", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Right-edge 1-Hand A-Z Wave Rail
-            if (alphabet.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .padding(vertical = 24.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0x660E101A))
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.SpaceEvenly,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "★",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (activeLetter == null) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f),
-                        modifier = Modifier
-                            .clickable { activeLetter = null }
-                            .padding(2.dp)
-                    )
-                    alphabet.take(22).forEach { letter ->
-                        val isSelected = activeLetter == letter
-                        Text(
-                            text = letter.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.80f),
-                            modifier = Modifier
-                                .clickable { activeLetter = if (isSelected) null else letter }
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Page 0 (Swipe Right from Home): Kira Smart Shelf
- * Houses REAL Android System Widgets + Kira Game Space / Notes / Battery / Music widgets so Page 1 stays spotless!
- */
-@Composable
-private fun KiraSmartShelfPage(
-    config: LauncherConfig,
-    telemetry: DeviceTelemetry,
-    gameApps: List<InstalledAppInfo>,
-    recentApps: List<InstalledAppInfo>,
-    quickNotes: List<QuickNote>,
-    hostedWidgetIds: List<Int>,
-    appWidgetController: KiraAppWidgetController,
-    glassAlpha: Float,
-    editMode: Boolean,
-    onAddSystemWidget: () -> Unit,
-    onRemoveSystemWidget: (Int) -> Unit,
-    onOpenGameSpace: () -> Unit,
-    onOpenPresets: () -> Unit,
-    onOpenCustomizer: () -> Unit,
-    onOpenVault: () -> Unit,
-    onLaunchGame: (String) -> Unit,
-    onLaunchApp: (String) -> Unit,
-    onMediaPrev: () -> Unit,
-    onMediaPlayPause: () -> Unit,
-    onMediaNext: () -> Unit,
-    onAddNote: (String, NoteAccentTag) -> Unit,
-    onToggleNote: (String, Boolean) -> Unit,
-    onDeleteNote: (String) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("kira_smart_shelf"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item("shelf_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(
-                        text = "Kệ Tiện Ích Kira",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Widget Android thật • Game Space • Ghi chú",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.80f)
-                    )
-                }
-                FilledTonalButton(
-                    onClick = onAddSystemWidget,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("shelf_add_system_widget_btn")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Widget", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
-
-        // REAL Android System AppWidgets pinned by user
-        items(hostedWidgetIds, key = { "sys_widget_$it" }) { widgetId ->
-            HostedSystemWidgetCard(
-                widgetId = widgetId,
-                controller = appWidgetController,
-                glassAlpha = glassAlpha,
-                showRemoveAction = editMode,
-                onRemove = { onRemoveSystemWidget(widgetId) }
+            DraggableHomeAppGrid(
+                apps = heroApps,
+                columns = config.gridColumns,
+                iconShape = iconShape,
+                iconSize = iconDp,
+                showLabels = config.showLabels,
+                dragController = dragController,
+                onLaunchApp = onLaunchApp,
+                onQuickMenuApp = onQuickMenuApp,
+                onReorderCommitted = onReorderCommitted,
+                onMergeIntoFolder = onMergeIntoFolder,
+                onDropAction = onDropAction
             )
-        }
-
-        if ("GAMESPACE" in config.enabledWidgets) {
-            item("shelf_gamespace") {
-                GameSpaceMiniWidget(
-                    games = gameApps,
-                    profile = config.resolvedGameProfile(),
-                    telemetry = telemetry,
-                    glassAlpha = glassAlpha,
-                    onOpenGameSpace = onOpenGameSpace,
-                    onLaunchGame = onLaunchGame
-                )
-            }
-        }
-
-        if ("NOTES" in config.enabledWidgets) {
-            item("shelf_notes") {
-                KiraNotesWidget(
-                    notes = quickNotes,
-                    glassAlpha = glassAlpha,
-                    onAddNote = onAddNote,
-                    onToggleNote = onToggleNote,
-                    onDeleteNote = onDeleteNote
-                )
-            }
-        }
-
-        if ("BATTERY" in config.enabledWidgets) {
-            item("shelf_battery") {
-                BatterySystemWidget(
-                    telemetry = telemetry,
-                    glassAlpha = glassAlpha,
-                    onOpenPresets = onOpenPresets,
-                    onOpenCustomizer = onOpenCustomizer,
-                    onOpenVault = onOpenVault
-                )
-            }
-        }
-
-        if ("MUSIC" in config.enabledWidgets) {
-            item("shelf_music") {
-                AnimeMusicWidget(
-                    glassAlpha = glassAlpha,
-                    onPrevious = onMediaPrev,
-                    onPlayPause = onMediaPlayPause,
-                    onNext = onMediaNext
-                )
-            }
-        }
-
-        if (recentApps.isNotEmpty()) {
-            item("shelf_recents") {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = glassAlpha),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f), MaterialTheme.shapes.large)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = "Mở gần đây",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(recentApps, key = { "shelf_recent_${it.packageName}" }) { app ->
-                                AppIconTile(
-                                    app = app,
-                                    iconShape = config.resolvedIconShape(),
-                                    iconSize = 46.dp,
-                                    showLabel = true,
-                                    onLightWallpaperLabelShadow = false,
-                                    onClick = { onLaunchApp(app.packageName) },
-                                    onLongClick = {},
-                                    modifier = Modifier.width(66.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

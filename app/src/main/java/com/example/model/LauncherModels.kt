@@ -213,16 +213,24 @@ data class BuiltInPreset(
 @Immutable
 data class InstalledAppInfo(
     val packageName: String,
+    val activityName: String = "",
     val label: String,
     val category: AppCategory,
     val isDetectedGame: Boolean = false,
     val icon: ImageBitmap? = null
 )
 
+enum class ThermalLevel(val label: String) {
+    COOL("Mát mẻ"),
+    WARM("Ấm nhẹ"),
+    HOT("Hơi nóng"),
+    THROTTLING("Giảm xung")
+}
+
 @Immutable
 data class DeviceTelemetry(
     val timeText: String = "09:41",
-    val dateText: String = "Chủ Nhật, 13 Th12",
+    val dateText: String = "Chủ Nhật, 14 Th12",
     val jpDayLabel: String = "日曜日",
     val hourOfDay: Int = 9,
     val batteryPercent: Int = 100,
@@ -231,7 +239,9 @@ data class DeviceTelemetry(
     val ramUsedPercent: Int = 45,
     val ramAvailableGb: Float = 4.2f,
     val ramTotalGb: Float = 8.0f,
-    val refreshRateHz: Int = 120
+    val refreshRateHz: Int = 120,
+    val thermalLevel: ThermalLevel = ThermalLevel.COOL,
+    val networkPingMs: Int = -1
 )
 
 sealed interface SpotlightResult {

@@ -8,8 +8,11 @@ import android.content.IntentFilter
 import android.hardware.display.DisplayManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import android.view.Display
 import com.example.model.DeviceTelemetry
+import com.example.model.ThermalLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -18,6 +21,9 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -37,7 +43,33 @@ class DeviceTelemetryProvider(private val context: Context) {
     @Volatile
     private var lastCharging: Boolean = readInitialCharging()
 
+    @Volatile
+    private var lastThermalLevel: ThermalLevel = readThermalLevel()
+
+    @Volatile
+    private var lastPingMs: Int = -1
+
     fun readNow(): DeviceTelemetry = buildSnapshot()
+
+    suspend fun measureNetworkPingMs(): Int = withContext(Dispatchers.IO) {
+        val latency = runCatching {
+            val start = SystemClock.elapsedRealtime()
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress("1.1.1.1", 443), 1200)
+            }
+            (SystemClock.elapsedRealtime() - start).toInt().coerceIn(1, 999)
+        }.getOrElse {
+            runCatching {
+                val start = SystemClock.elapsedRealtime()
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress("8.8.8.8", 53), 1200)
+                }
+                (SystemClock.elapsedRealtime() - start).toInt().coerceIn(1, 999)
+            }.getOrDefault(-1)
+        }
+        lastPingMs = latency
+        latency
+    }
 
     fun observeTelemetry(): Flow<DeviceTelemetry> = callbackFlow {
         val batteryReceiver = object : BroadcastReceiver() {
@@ -55,6 +87,7 @@ class DeviceTelemetryProvider(private val context: Context) {
                 val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                 lastCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                     status == BatteryManager.BATTERY_STATUS_FULL
+                lastThermalLevel = readThermalLevel()
                 trySend(buildSnapshot())
             }
         }
@@ -67,21 +100,34 @@ class DeviceTelemetryProvider(private val context: Context) {
             appContext.registerReceiver(batteryReceiver, filter)
         }
 
+        val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val thermalListener = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null) {
+            PowerManager.OnThermalStatusChangedListener { status ->
+                lastThermalLevel = mapThermalStatus(status)
+                trySend(buildSnapshot())
+            }.also { listener ->
+                runCatching { powerManager.addThermalStatusListener(listener) }
+            }
+        } else null
+
         trySend(buildSnapshot())
 
-        // Tick cleanly every 15s (or right after minute boundary) instead of 1Hz to eliminate jank
         val clockJob = launch(Dispatchers.Default) {
             while (isActive) {
                 val nowMs = System.currentTimeMillis()
                 val msUntilNextMinute = 60_000L - (nowMs % 60_000L)
                 val sleepMs = minOf(msUntilNextMinute + 150L, 15_000L)
                 delay(sleepMs)
+                lastThermalLevel = readThermalLevel()
                 trySend(buildSnapshot())
             }
         }
 
         awaitClose {
             clockJob.cancel()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermalListener != null && powerManager != null) {
+                runCatching { powerManager.removeThermalStatusListener(thermalListener) }
+            }
             try {
                 appContext.unregisterReceiver(batteryReceiver)
             } catch (_: Exception) {
@@ -127,8 +173,38 @@ class DeviceTelemetryProvider(private val context: Context) {
             ramUsedPercent = ramPct,
             ramAvailableGb = ramAvailGb,
             ramTotalGb = ramTotalGb,
-            refreshRateHz = hz
+            refreshRateHz = hz,
+            thermalLevel = lastThermalLevel,
+            networkPingMs = lastPingMs
         )
+    }
+
+    private fun readThermalLevel(): ThermalLevel {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm != null) {
+                return mapThermalStatus(pm.currentThermalStatus)
+            }
+        }
+        return when {
+            lastBatteryTempC >= 44f -> ThermalLevel.THROTTLING
+            lastBatteryTempC >= 40f -> ThermalLevel.HOT
+            lastBatteryTempC >= 36f -> ThermalLevel.WARM
+            else -> ThermalLevel.COOL
+        }
+    }
+
+    private fun mapThermalStatus(status: Int): ThermalLevel {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            when (status) {
+                PowerManager.THERMAL_STATUS_NONE -> ThermalLevel.COOL
+                PowerManager.THERMAL_STATUS_LIGHT -> ThermalLevel.WARM
+                PowerManager.THERMAL_STATUS_MODERATE -> ThermalLevel.HOT
+                else -> ThermalLevel.THROTTLING
+            }
+        } else {
+            ThermalLevel.COOL
+        }
     }
 
     private fun readRamStats(): Triple<Int, Float, Float> {

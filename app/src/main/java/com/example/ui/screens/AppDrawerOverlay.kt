@@ -99,6 +99,7 @@ fun AppDrawerOverlay(
 
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     val categoryCounts = remember(visibleApps) {
         AppCategory.entries.associateWith { cat ->
@@ -141,6 +142,31 @@ fun AppDrawerOverlay(
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
+                // Sleek swipe-down grab handle pill
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            var dragY = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { dragY = 0f },
+                                onDragEnd = {
+                                    if (dragY > 80f) onDismiss()
+                                    dragY = 0f
+                                }
+                            ) { _, delta -> dragY += delta }
+                        }
+                        .padding(top = 8.dp, bottom = 2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 42.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f))
+                    )
+                }
+
                 // Header + Search Bar
                 Row(
                     modifier = Modifier
@@ -300,6 +326,7 @@ fun AppDrawerOverlay(
                             val letterIdx = (ratio * alphabet.size).toInt().coerceIn(0, alphabet.lastIndex)
                             val letter = alphabet[letterIdx]
                             if (scrubbedLetter != letter) {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 scrubbedLetter = letter
                                 val appIdx = filteredApps.indexOfFirst {
                                     (it.label.firstOrNull()?.uppercaseChar() ?: '#') == letter

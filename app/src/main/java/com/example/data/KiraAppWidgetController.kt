@@ -79,6 +79,16 @@ class KiraAppWidgetController(context: Context) {
         }.getOrNull()
     }
 
+    fun updateWidgetSizeOptions(widgetId: Int, widthDp: Int, heightDp: Int) {
+        val options = android.os.Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDp.coerceAtLeast(120))
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, widthDp.coerceAtLeast(120))
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, heightDp.coerceAtLeast(72))
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, heightDp.coerceAtLeast(72))
+        }
+        runCatching { appWidgetManager.updateAppWidgetOptions(widgetId, options) }
+    }
+
     suspend fun loadAvailableWidgets(): List<AvailableSystemWidget> = withContext(Dispatchers.IO) {
         val pm = appContext.packageManager
         val providers = runCatching { appWidgetManager.installedProviders }.getOrDefault(emptyList())

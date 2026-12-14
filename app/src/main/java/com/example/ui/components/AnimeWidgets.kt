@@ -387,20 +387,10 @@ fun GameSpaceMiniWidget(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(MaterialTheme.colorScheme.primaryContainer)
                                 ) {
-                                    if (game.icon != null) {
-                                        Image(
-                                            bitmap = game.icon,
-                                            contentDescription = game.label,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Text(
-                                            text = game.label.take(1).uppercase(),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
+                                    KiraAppIconImage(
+                                        app = game,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(

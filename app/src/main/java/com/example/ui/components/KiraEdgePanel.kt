@@ -322,16 +322,10 @@ fun KiraEdgePanelOverlay(
                                                 .clip(CircleShape)
                                                 .background(MaterialTheme.colorScheme.surfaceContainer)
                                         ) {
-                                            if (app.icon != null) {
-                                                Image(
-                                                    bitmap = app.icon,
-                                                    contentDescription = app.label,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            } else {
-                                                Text(app.label.take(1).uppercase())
-                                            }
+                                            KiraAppIconImage(
+                                                app = app,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
                                         }
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(

@@ -54,23 +54,20 @@ import com.example.data.KiraAppWidgetController
 
 @Composable
 fun HostedSystemWidgetCard(
-    widgetId: Int,
+    spec: com.example.data.HostedWidgetSpec,
     controller: KiraAppWidgetController,
     glassAlpha: Float,
-    showRemoveAction: Boolean,
+    showControls: Boolean,
+    onCycleSize: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val widgetId = spec.widgetId
     val info = remember(widgetId) { controller.getProviderInfo(widgetId) }
-    val context = LocalContext.current
-    val heightDp = remember(info) {
-        val raw = info?.minHeight ?: 0
-        if (raw > 0) {
-            (raw / context.resources.displayMetrics.density).toInt().coerceIn(96, 240).dp
-        } else {
-            136.dp
-        }
-    }
+    val animatedHeight by androidx.compose.animation.core.animateDpAsState(
+        targetValue = spec.sizeTier.heightDp.dp,
+        label = "widget_resize_height"
+    )
 
     if (info == null) return
 
@@ -88,7 +85,7 @@ fun HostedSystemWidgetCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(heightDp)
+                .height(animatedHeight)
                 .padding(8.dp)
         ) {
             AndroidView(
@@ -110,25 +107,54 @@ fun HostedSystemWidgetCard(
                         }
                     }
                 },
+                update = { container ->
+                    val widthDp = (container.width / container.resources.displayMetrics.density)
+                        .toInt()
+                        .takeIf { it > 100 } ?: 340
+                    controller.updateWidgetSizeOptions(widgetId, widthDp, spec.sizeTier.heightDp)
+                },
                 modifier = Modifier.fillMaxSize()
             )
 
-            if (showRemoveAction) {
-                IconButton(
-                    onClick = onRemove,
+            // Compact top-right resize pill & remove button (resize always accessible subtly or in edit mode)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.align(Alignment.TopEnd)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (showControls) 0.96f else 0.72f),
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(32.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.errorContainer)
-                        .testTag("remove_system_widget_$widgetId")
+                        .clickable(onClick = onCycleSize)
+                        .testTag("resize_system_widget_$widgetId")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Gỡ widget hệ thống",
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(16.dp)
+                    Text(
+                        text = "Cỡ: ${spec.sizeTier.displayName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
+                }
+
+                if (showControls) {
+                    IconButton(
+                        onClick = onRemove,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .testTag("remove_system_widget_$widgetId")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Gỡ widget hệ thống",
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }

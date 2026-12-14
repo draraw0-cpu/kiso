@@ -6,12 +6,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.DeviceTelemetryProvider
 import com.example.data.HomeLayoutMode
+import com.example.data.HostedWidgetSpec
+import com.example.data.IconPackManager
 import com.example.data.InstalledAppsRepository
+import com.example.data.InstalledIconPack
 import com.example.data.KiraAppWidgetController
 import com.example.data.KiraFirestoreRepository
 import com.example.data.LocalLauncherPrefs
 import com.example.data.SpotlightEngine
 import com.example.data.VaultSecurity
+import com.example.data.WidgetSizeTier
+import com.example.model.AppCategory
 import com.example.model.AppFolder
 import com.example.model.BuiltInPreset
 import com.example.model.BuiltInPresets
@@ -32,6 +37,7 @@ import com.example.model.UserPreset
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,8 +69,9 @@ enum class GestureSlot {
 
 class KiraLauncherViewModel(
     context: Context,
+    val iconPackManager: IconPackManager = IconPackManager(context),
     private val firestoreRepository: KiraFirestoreRepository = KiraFirestoreRepository(context),
-    private val appsRepository: InstalledAppsRepository = InstalledAppsRepository(context),
+    private val appsRepository: InstalledAppsRepository = InstalledAppsRepository(context, iconPackManager),
     private val telemetryProvider: DeviceTelemetryProvider = DeviceTelemetryProvider(context),
     private val localPrefs: LocalLauncherPrefs = LocalLauncherPrefs(context),
     val appWidgetController: KiraAppWidgetController = KiraAppWidgetController(context)
@@ -97,9 +104,19 @@ class KiraLauncherViewModel(
     private val _ramBoostInProgress = MutableStateFlow(false)
     val ramBoostInProgress: StateFlow<Boolean> = _ramBoostInProgress.asStateFlow()
 
+    private val _installedIconPacks = MutableStateFlow<List<InstalledIconPack>>(emptyList())
+    val installedIconPacks: StateFlow<List<InstalledIconPack>> = _installedIconPacks.asStateFlow()
+
+    private val _livePingMs = MutableStateFlow(-1)
+    val livePingMs: StateFlow<Int> = _livePingMs.asStateFlow()
+
     private val _manualTelemetry = MutableStateFlow<DeviceTelemetry?>(null)
 
-    val hostedWidgetIds: StateFlow<List<Int>> = localPrefs.hostedWidgetIds
+    // Local-first optimistic override for instant 0ms drag-and-drop reordering
+    private val _optimisticPinnedOverride = MutableStateFlow<List<String>?>(null)
+    private var reorderSyncJob: Job? = null
+
+    val hostedWidgets: StateFlow<List<HostedWidgetSpec>> = localPrefs.hostedWidgets
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -111,18 +128,36 @@ class KiraLauncherViewModel(
         .catch { emit(true) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), true)
 
+    val selectedIconPack: StateFlow<String> = localPrefs.selectedIconPack
+        .catch { emit("") }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "")
+
+    val monochromeIcons: StateFlow<Boolean> = localPrefs.monochromeIcons
+        .catch { emit(false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+
+    val perGameProfiles: StateFlow<Map<String, GameProfile>> = localPrefs.perGameProfiles
+        .catch { emit(emptyMap()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
+    val autoDndOnGame: StateFlow<Boolean> = localPrefs.autoDndOnGame
+        .catch { emit(false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+
     val installedApps: StateFlow<List<InstalledAppInfo>> = appsRepository.observeInstalledApps()
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val telemetry: StateFlow<DeviceTelemetry> = combine(
         telemetryProvider.observeTelemetry().catch { emit(DeviceTelemetry()) },
-        _manualTelemetry
-    ) { streamVal, overrideVal ->
-        overrideVal ?: streamVal
+        _manualTelemetry,
+        _livePingMs
+    ) { streamVal, overrideVal, pingMs ->
+        val base = overrideVal ?: streamVal
+        if (pingMs > 0) base.copy(networkPingMs = pingMs) else base
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), telemetryProvider.readNow())
 
-    val configState: StateFlow<UiState<LauncherConfig>> = firestoreRepository.observeLauncherConfig()
+    private val rawConfigState: StateFlow<UiState<LauncherConfig>> = firestoreRepository.observeLauncherConfig()
         .map<LauncherConfig?, UiState<LauncherConfig>> { config ->
             if (config == null) {
                 UiState.Success(defaultFallbackConfig())
@@ -139,6 +174,17 @@ class KiraLauncherViewModel(
             emit(UiState.Error(root.message ?: "Không thể đồng bộ cấu hình launcher."))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val configState: StateFlow<UiState<LauncherConfig>> = combine(
+        rawConfigState,
+        _optimisticPinnedOverride
+    ) { state, overridePinned ->
+        if (state is UiState.Success && overridePinned != null) {
+            UiState.Success(state.data.copy(pinnedHomePackages = overridePinned))
+        } else {
+            state
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     val userPresets: StateFlow<List<UserPreset>> = firestoreRepository.observeUserPresets()
         .catch { error ->
@@ -205,12 +251,50 @@ class KiraLauncherViewModel(
             val defaultPinned = apps.drop(4).take(12).map { it.packageName }
             firestoreRepository.ensureDefaultConfig(defaultDock, defaultPinned)
         }
+        refreshInstalledIconPacks()
     }
 
+    // ---- Real Icon Pack & Material You Monochrome Engine ----
+    fun refreshInstalledIconPacks() {
+        viewModelScope.launch {
+            _installedIconPacks.value = iconPackManager.discoverIconPacks()
+        }
+    }
+
+    fun selectIconPack(packageName: String) {
+        viewModelScope.launch {
+            iconPackManager.clearCache()
+            localPrefs.setSelectedIconPack(packageName)
+            val label = if (packageName.isBlank()) "Icon gốc hệ thống"
+            else _installedIconPacks.value.firstOrNull { it.packageName == packageName }?.label ?: packageName
+            showSnackbar("Đã áp dụng: $label")
+        }
+    }
+
+    fun setMonochromeIcons(enabled: Boolean) {
+        viewModelScope.launch {
+            iconPackManager.clearCache()
+            localPrefs.setMonochromeIcons(enabled)
+            showSnackbar(if (enabled) "Đã bật Icon đơn sắc Material You" else "Đã tắt Icon đơn sắc")
+        }
+    }
+
+    // ---- Resizable Real Android AppWidgets ----
     fun onSystemWidgetBound(widgetId: Int) {
         viewModelScope.launch {
-            localPrefs.addHostedWidgetId(widgetId)
+            localPrefs.addHostedWidget(widgetId, WidgetSizeTier.MEDIUM)
+            appWidgetController.updateWidgetSizeOptions(widgetId, 340, WidgetSizeTier.MEDIUM.heightDp)
             showSnackbar("Đã thêm Widget Android vào Kệ tiện ích")
+        }
+    }
+
+    fun cycleSystemWidgetSize(widgetId: Int) {
+        val current = hostedWidgets.value.firstOrNull { it.widgetId == widgetId } ?: return
+        val next = current.sizeTier.next()
+        viewModelScope.launch {
+            localPrefs.updateHostedWidgetTier(widgetId, next)
+            appWidgetController.updateWidgetSizeOptions(widgetId, 340, next.heightDp)
+            showSnackbar("Đã đổi cỡ Widget sang ${next.displayName}")
         }
     }
 
@@ -219,6 +303,61 @@ class KiraLauncherViewModel(
             appWidgetController.deleteWidgetId(widgetId)
             localPrefs.removeHostedWidgetId(widgetId)
             showSnackbar("Đã gỡ Widget")
+        }
+    }
+
+    // ---- Direct Drag-and-Drop Reorder & Folder Merge (Local-First 0ms) ----
+    fun reorderHomeApps(newHeroOrder: List<String>) {
+        val cfg = currentConfig()
+        val currentPinned = cfg.pinnedHomePackages.ifEmpty {
+            val dockSet = cfg.dockPackages.toSet()
+            visibleApps.value.filterNot { it.packageName in dockSet }.take(12).map { it.packageName }
+        }
+        val heroSet = newHeroOrder.toSet()
+        val remaining = currentPinned.filterNot { it in heroSet }
+        val merged = (newHeroOrder + remaining).distinct().take(40)
+
+        // Instant local-first UI update
+        _optimisticPinnedOverride.value = merged
+        reorderSyncJob?.cancel()
+        reorderSyncJob = viewModelScope.launch {
+            delay(350L)
+            firestoreRepository.updateConfig(mapOf("pinnedHomePackages" to merged))
+            delay(400L)
+            _optimisticPinnedOverride.value = null
+        }
+    }
+
+    fun mergeAppsIntoFolder(sourcePkg: String, targetPkg: String) {
+        if (sourcePkg == targetPkg) return
+        val appsByPkg = visibleApps.value.associateBy { it.packageName }
+        val sourceApp = appsByPkg[sourcePkg]
+        val targetApp = appsByPkg[targetPkg]
+
+        val suggestedName = when {
+            sourceApp != null && targetApp != null && sourceApp.category == targetApp.category && sourceApp.category != AppCategory.ALL ->
+                sourceApp.category.displayName
+            sourceApp?.isDetectedGame == true || targetApp?.isDetectedGame == true -> "Trò chơi"
+            else -> "Thư mục mới"
+        }
+
+        val currentPinned = currentConfig().pinnedHomePackages
+        val updatedPinned = currentPinned.filterNot { it == sourcePkg || it == targetPkg }
+        _optimisticPinnedOverride.value = updatedPinned
+
+        viewModelScope.launch {
+            firestoreRepository.createFolder(
+                name = suggestedName,
+                accentTag = NoteAccentTag.SAKURA,
+                packages = listOf(targetPkg, sourcePkg)
+            ).onSuccess {
+                firestoreRepository.updateConfig(mapOf("pinnedHomePackages" to updatedPinned))
+                showSnackbar("Đã gộp thành thư mục \"$suggestedName\"")
+            }.onFailure {
+                showSnackbar("Chưa thể gộp thư mục")
+            }
+            delay(300L)
+            _optimisticPinnedOverride.value = null
         }
     }
 
@@ -272,6 +411,12 @@ class KiraLauncherViewModel(
         _edgePanelOpen.value = false
         if (overlay != LauncherOverlay.VAULT) {
             _vaultUnlocked.value = false
+        }
+        if (overlay == LauncherOverlay.GAMESPACE) {
+            refreshNetworkPing()
+        }
+        if (overlay == LauncherOverlay.CUSTOMIZER) {
+            refreshInstalledIconPacks()
         }
         _activeOverlay.value = overlay
     }
@@ -329,7 +474,14 @@ class KiraLauncherViewModel(
         }
     }
 
-    // ---- Game Space ----
+    // ---- Pro Game Space ----
+    fun refreshNetworkPing() {
+        viewModelScope.launch {
+            val ms = telemetryProvider.measureNetworkPingMs()
+            _livePingMs.value = ms
+        }
+    }
+
     fun setGameProfile(profile: GameProfile) {
         val updates = mutableMapOf<String, Any>("gameProfile" to profile.name)
         if (profile == GameProfile.PRO_GAMER) {
@@ -339,6 +491,22 @@ class KiraLauncherViewModel(
             updates = updates,
             successToast = "Đã chuyển chế độ ${profile.displayName} (${profile.badge})"
         )
+    }
+
+    fun setPerGameProfile(packageName: String, profile: GameProfile) {
+        viewModelScope.launch {
+            localPrefs.setGameSpecificProfile(packageName, profile)
+            showSnackbar("Đã đặt hồ sơ riêng: ${profile.displayName}")
+        }
+    }
+
+    fun setAutoDndOnGame(enabled: Boolean) {
+        viewModelScope.launch {
+            localPrefs.setAutoDndOnGame(enabled)
+            if (enabled && !appsRepository.isDndPolicyGranted()) {
+                showSnackbar("Mở cài đặt Không làm phiền để cấp quyền tự động bật khi vào game")
+            }
+        }
     }
 
     fun addGamePackage(packageName: String) {
@@ -365,9 +533,11 @@ class KiraLauncherViewModel(
             val beforeAvail = telemetryProvider.readNow().ramAvailableGb
             withContext(Dispatchers.Default) {
                 appsRepository.triggerMemoryTrim()
-                delay(550L)
+                delay(450L)
             }
-            val after = telemetryProvider.readNow()
+            val ping = telemetryProvider.measureNetworkPingMs()
+            _livePingMs.value = ping
+            val after = telemetryProvider.readNow().copy(networkPingMs = ping)
             _manualTelemetry.value = after
             _ramBoostInProgress.value = false
             val freedMb = (((after.ramAvailableGb - beforeAvail).coerceAtLeast(0f)) * 1024f).toInt()
@@ -383,9 +553,12 @@ class KiraLauncherViewModel(
     }
 
     fun launchGame(packageName: String) {
-        val profile = currentConfig().resolvedGameProfile()
-        if (profile == GameProfile.PRO_GAMER) {
+        val effectiveProfile = perGameProfiles.value[packageName] ?: currentConfig().resolvedGameProfile()
+        if (effectiveProfile == GameProfile.PRO_GAMER) {
             appsRepository.triggerMemoryTrim()
+        }
+        if (autoDndOnGame.value) {
+            appsRepository.tryEnablePriorityDnd()
         }
         launchApp(packageName)
     }
@@ -734,7 +907,6 @@ class KiraLauncherViewModel(
             showSnackbar("Không thể khởi chạy ứng dụng này")
             return
         }
-        // Record in recentPackages if not hidden and not already first
         val cfg = currentConfig()
         if (packageName !in cfg.hiddenPackages && cfg.recentPackages.firstOrNull() != packageName) {
             val updatedRecents = (listOf(packageName) + cfg.recentPackages.filterNot { it == packageName }).take(8)

@@ -149,20 +149,10 @@ private fun MiniAppThumb(app: InstalledAppInfo, modifier: Modifier = Modifier) {
             .clip(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
     ) {
-        if (app.icon != null) {
-            Image(
-                bitmap = app.icon,
-                contentDescription = app.label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Text(
-                text = app.label.take(1).uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
+        KiraAppIconImage(
+            app = app,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
@@ -323,16 +313,10 @@ fun FolderEditorDialog(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             ) {
-                                if (app.icon != null) {
-                                    Image(
-                                        bitmap = app.icon,
-                                        contentDescription = app.label,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Text(app.label.take(1).uppercase())
-                                }
+                                KiraAppIconImage(
+                                    app = app,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(

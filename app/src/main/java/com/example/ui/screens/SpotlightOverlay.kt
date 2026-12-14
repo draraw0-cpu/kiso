@@ -265,16 +265,10 @@ fun SpotlightOverlay(
                                             .clip(RoundedCornerShape(14.dp))
                                             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                     ) {
-                                        if (item.app.icon != null) {
-                                            Image(
-                                                bitmap = item.app.icon,
-                                                contentDescription = item.app.label,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Text(item.app.label.take(1).uppercase())
-                                        }
+                                        com.example.ui.components.KiraAppIconImage(
+                                            app = item.app,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
