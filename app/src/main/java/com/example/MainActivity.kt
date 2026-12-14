@@ -1,10 +1,14 @@
 package com.example
 
+import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -24,6 +28,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,6 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -43,6 +51,7 @@ import com.example.model.UiState
 import com.example.ui.KiraLauncherViewModel
 import com.example.ui.LauncherOverlay
 import com.example.ui.components.KiraEdgePanelOverlay
+import com.example.ui.components.SystemWidgetPickerDialog
 import com.example.ui.components.WallpaperBackdrop
 import com.example.ui.screens.AppDrawerOverlay
 import com.example.ui.screens.AuthScreen
@@ -101,6 +110,7 @@ private fun KiraAuthenticatedShell(
     currentUser: FirebaseUser
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
@@ -111,12 +121,51 @@ private fun KiraAuthenticatedShell(
         }
     )
 
+    // Lifecycle-aware AppWidgetHost listening for real Android widgets
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.appWidgetController.startListening()
+                Lifecycle.Event.ON_STOP -> viewModel.appWidgetController.stopListening()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            viewModel.appWidgetController.startListening()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.appWidgetController.stopListening()
+        }
+    }
+
+    var showWidgetPicker by remember { mutableStateOf(false) }
+    var pendingBindWidgetId by remember { mutableIntStateOf(-1) }
+
+    val bindWidgetLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val widgetId = pendingBindWidgetId
+        pendingBindWidgetId = -1
+        if (widgetId != -1) {
+            if (result.resultCode == Activity.RESULT_OK) {
+                viewModel.onSystemWidgetBound(widgetId)
+            } else {
+                viewModel.appWidgetController.deleteWidgetId(widgetId)
+            }
+        }
+    }
+
     val configState by viewModel.configState.collectAsStateWithLifecycle()
     val visibleApps by viewModel.visibleApps.collectAsStateWithLifecycle()
     val hiddenApps by viewModel.hiddenApps.collectAsStateWithLifecycle()
     val gameApps by viewModel.gameApps.collectAsStateWithLifecycle()
     val recentApps by viewModel.recentApps.collectAsStateWithLifecycle()
     val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val hostedWidgetIds by viewModel.hostedWidgetIds.collectAsStateWithLifecycle()
+    val layoutMode by viewModel.homeLayoutMode.collectAsStateWithLifecycle()
+    val showDynamicIsland by viewModel.showDynamicIsland.collectAsStateWithLifecycle()
     val userPresets by viewModel.userPresets.collectAsStateWithLifecycle()
     val quickNotes by viewModel.quickNotes.collectAsStateWithLifecycle()
     val activeOverlay by viewModel.activeOverlay.collectAsStateWithLifecycle()
@@ -181,15 +230,25 @@ private fun KiraAuthenticatedShell(
                 is UiState.Success -> {
                     HomeWorkspaceScreen(
                         config = state.data,
+                        layoutMode = layoutMode,
+                        showDynamicIsland = showDynamicIsland,
+                        flashlightOn = flashlightOn,
                         visibleApps = visibleApps,
+                        recentApps = recentApps,
                         gameApps = gameApps,
                         folders = folders,
+                        hostedWidgetIds = hostedWidgetIds,
+                        appWidgetController = viewModel.appWidgetController,
                         telemetryFlow = viewModel.telemetry,
                         quickNotes = quickNotes,
                         minimalMode = minimalMode,
                         editMode = editMode,
                         onToggleEditMode = viewModel::toggleEditMode,
                         onToggleMinimalMode = viewModel::toggleMinimalMode,
+                        onToggleLayoutMode = viewModel::toggleHomeLayoutMode,
+                        onToggleFlashlight = viewModel::toggleFlashlight,
+                        onRequestAddSystemWidget = { showWidgetPicker = true },
+                        onRemoveSystemWidget = viewModel::removeSystemWidget,
                         onOpenOverlay = viewModel::openOverlay,
                         onOpenEdgePanel = viewModel::openEdgePanel,
                         onExecuteSwipeUp = { viewModel.executeGesture(state.data.resolvedSwipeUp()) },
@@ -217,11 +276,11 @@ private fun KiraAuthenticatedShell(
                         onHideMascot = { viewModel.toggleMascot(false) }
                     )
 
-                    // Overlay 1: Auto-Categorized App Drawer with Recent Apps
+                    // Overlay 1: Fast Auto-Categorized App Drawer with Scrub A-Z Bar
                     AnimatedVisibility(
                         visible = activeOverlay == LauncherOverlay.DRAWER,
-                        enter = slideInVertically { it / 2 } + fadeIn(),
-                        exit = slideOutVertically { it / 2 } + fadeOut()
+                        enter = slideInVertically(tween(180)) { it / 3 } + fadeIn(tween(150)),
+                        exit = slideOutVertically(tween(150)) { it / 3 } + fadeOut(tween(130))
                     ) {
                         AppDrawerOverlay(
                             config = state.data,
@@ -244,8 +303,8 @@ private fun KiraAuthenticatedShell(
                     // Overlay 2: Universal Spotlight Search
                     AnimatedVisibility(
                         visible = activeOverlay == LauncherOverlay.SPOTLIGHT,
-                        enter = slideInVertically { -it / 3 } + fadeIn(),
-                        exit = slideOutVertically { -it / 3 } + fadeOut()
+                        enter = fadeIn(tween(140)),
+                        exit = fadeOut(tween(120))
                     ) {
                         SpotlightOverlay(
                             searchProvider = viewModel::searchSpotlight,
@@ -279,8 +338,8 @@ private fun KiraAuthenticatedShell(
                     // Overlay 3: 1-Tap Preset Studio
                     AnimatedVisibility(
                         visible = activeOverlay == LauncherOverlay.PRESETS,
-                        enter = fadeIn(),
-                        exit = fadeOut()
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(120))
                     ) {
                         PresetStudioScreen(
                             config = state.data,
@@ -296,14 +355,19 @@ private fun KiraAuthenticatedShell(
                     // Overlay 4: Deep Customizer & Settings
                     AnimatedVisibility(
                         visible = activeOverlay == LauncherOverlay.CUSTOMIZER,
-                        enter = fadeIn(),
-                        exit = fadeOut()
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(120))
                     ) {
                         CustomizerScreen(
                             config = state.data,
+                            layoutMode = layoutMode,
+                            showDynamicIsland = showDynamicIsland,
                             userEmail = currentUser.email,
                             onDismiss = viewModel::closeOverlay,
                             onOpenHomeSettings = viewModel::openHomeLauncherSettings,
+                            onLayoutModeChange = viewModel::setHomeLayoutMode,
+                            onShowDynamicIslandChange = viewModel::setShowDynamicIsland,
+                            onRequestAddSystemWidget = { showWidgetPicker = true },
                             onThemeStyleChange = viewModel::updateThemeStyle,
                             onDarkModeChange = viewModel::updateDarkMode,
                             onDynamicColorChange = viewModel::updateDynamicColor,
@@ -328,8 +392,8 @@ private fun KiraAuthenticatedShell(
                     // Overlay 5: Private App Vault
                     AnimatedVisibility(
                         visible = activeOverlay == LauncherOverlay.VAULT,
-                        enter = fadeIn(),
-                        exit = fadeOut()
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(120))
                     ) {
                         PrivateVaultScreen(
                             hasPinConfigured = state.data.hasVaultPin(),
@@ -349,8 +413,8 @@ private fun KiraAuthenticatedShell(
                     // Overlay 6: Kira Game Space HUD
                     AnimatedVisibility(
                         visible = activeOverlay == LauncherOverlay.GAMESPACE,
-                        enter = fadeIn(),
-                        exit = fadeOut()
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(120))
                     ) {
                         val liveTelemetry by viewModel.telemetry.collectAsStateWithLifecycle()
                         GameSpaceScreen(
@@ -388,6 +452,30 @@ private fun KiraAuthenticatedShell(
                         onLaunchApp = viewModel::launchApp,
                         onDismiss = viewModel::closeEdgePanel
                     )
+
+                    // Native Android System Widget Picker Dialog
+                    if (showWidgetPicker) {
+                        SystemWidgetPickerDialog(
+                            controller = viewModel.appWidgetController,
+                            onWidgetSelected = { selected ->
+                                showWidgetPicker = false
+                                val newId = viewModel.appWidgetController.allocateWidgetId()
+                                val boundDirectly = viewModel.appWidgetController.tryBindWidget(newId, selected.provider)
+                                if (boundDirectly) {
+                                    viewModel.onSystemWidgetBound(newId)
+                                } else {
+                                    pendingBindWidgetId = newId
+                                    val bindIntent = viewModel.appWidgetController.createBindIntent(newId, selected.provider)
+                                    runCatching { bindWidgetLauncher.launch(bindIntent) }.onFailure {
+                                        viewModel.appWidgetController.deleteWidgetId(newId)
+                                        pendingBindWidgetId = -1
+                                        viewModel.showSnackbar("Không thể cấp quyền gắn Widget này")
+                                    }
+                                }
+                            },
+                            onDismiss = { showWidgetPicker = false }
+                        )
+                    }
                 }
             }
 

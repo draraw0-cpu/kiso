@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.HomeLayoutMode
 import com.example.model.DarkModeOption
 import com.example.model.GestureAction
 import com.example.model.IconShapeStyle
@@ -64,9 +65,14 @@ import kotlin.math.roundToInt
 @Composable
 fun CustomizerScreen(
     config: LauncherConfig,
+    layoutMode: HomeLayoutMode,
+    showDynamicIsland: Boolean,
     userEmail: String?,
     onDismiss: () -> Unit,
     onOpenHomeSettings: () -> Unit,
+    onLayoutModeChange: (HomeLayoutMode) -> Unit,
+    onShowDynamicIslandChange: (Boolean) -> Unit,
+    onRequestAddSystemWidget: () -> Unit,
     onThemeStyleChange: (ThemeStyle) -> Unit,
     onDarkModeChange: (DarkModeOption) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
@@ -161,6 +167,38 @@ fun CustomizerScreen(
                 }
             }
 
+            // Layout Mode & Dynamic Island Section
+            item("layout_mode_section") {
+                SettingsCard(title = "Phong cách Màn hình chính & Dynamic Island") {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        HomeLayoutMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = layoutMode == mode,
+                                onClick = { onLayoutModeChange(mode) },
+                                label = { Text(mode.displayName) },
+                                modifier = Modifier.testTag("layout_mode_${mode.name}")
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = layoutMode.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    SwitchRow(
+                        title = "Kira Dynamic Island (Thanh trạng thái nổi)",
+                        subtitle = "Hiển thị pin/°C/Hz & mở nhanh đèn pin, nhạc, Game Space",
+                        checked = showDynamicIsland,
+                        onCheckedChange = onShowDynamicIslandChange
+                    )
+                }
+            }
+
             // Palette & Material You Section
             item("theme_section") {
                 SettingsCard(title = "Bảng màu Anime & Material 3 You") {
@@ -201,6 +239,7 @@ fun CustomizerScreen(
             item("wallpaper_section") {
                 SettingsCard(title = "Hình nền & Độ trong suốt Kính") {
                     val wallpapers = listOf(
+                        "system" to "Hình nền gốc (Live)",
                         "sakura" to "Sakura Sky",
                         "cyber" to "Cyber Tokyo",
                         "matcha" to "Matcha Cozy",
@@ -303,9 +342,21 @@ fun CustomizerScreen(
                 }
             }
 
-            // Built-in Anime Widgets Section
+            // Built-in Anime Widgets + Real Android Widgets Section
             item("widgets_section") {
-                SettingsCard(title = "Bộ Widget Anime + Material You") {
+                SettingsCard(title = "Widget Android thật & Kệ tiện ích Kira") {
+                    FilledTonalButton(
+                        onClick = {
+                            onDismiss()
+                            onRequestAddSystemWidget()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("customizer_add_android_widget_btn")
+                    ) {
+                        Text("+ Thêm Widget từ ứng dụng đã cài (Spotify, Lịch, Thời tiết…)")
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     WidgetType.entries.forEach { widget ->
                         SwitchRow(
                             title = widget.displayName,

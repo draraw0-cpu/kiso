@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
-    name: Build Android APK
+  build-release-apk:
+    name: Build Release APK (60/120fps)
     runs-on: ubuntu-latest
 
     steps:
@@ -52,7 +52,7 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Prepare debug keystore
+      - name: Prepare fixed signing keystore (same SHA-1 for Release build)
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
@@ -64,7 +64,7 @@ jobs:
             echo "Restored debug.keystore from repository."
           fi
           if [ ! -f debug.keystore ]; then
-            echo "::warning::DEBUG_KEYSTORE_BASE64 is not set. Generating a temporary keystore — Google Sign-In will fail unless you set a fixed DEBUG_KEYSTORE_BASE64 and register its SHA-1 in Firebase Console."
+            echo "::warning::DEBUG_KEYSTORE_BASE64 is not set. Generating a temporary keystore."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -75,28 +75,40 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          # Clone keypair under alias 'upload' so assembleRelease uses the EXACT same SHA-1/SHA-256!
+          cp debug.keystore ci-release.keystore
+          keytool -changealias \
+            -keystore ci-release.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -destalias upload \
+            -keypass android
 
       - name: Print APK signing SHA-1 & SHA-256
         run: |
           keytool -list -v \
-            -keystore debug.keystore \
-            -alias androiddebugkey \
+            -keystore ci-release.keystore \
+            -alias upload \
             -storepass android \
             -keypass android | grep -E "SHA1:|SHA256:"
 
-      - name: Assemble Debug APK
+      - name: Assemble Optimized Release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/ci-release.keystore
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
         run: |
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x gradlew
-            ./gradlew :app:assembleDebug --stacktrace
+            ./gradlew :app:assembleRelease --stacktrace
           else
-            gradle :app:assembleDebug --stacktrace
+            gradle :app:assembleRelease --stacktrace
           fi
 
       - name: Upload Kira Launcher APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Kira-Launcher-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30

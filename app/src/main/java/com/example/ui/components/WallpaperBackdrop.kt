@@ -1,7 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -20,6 +18,10 @@ import coil.request.ImageRequest
 import coil.size.Size
 import com.example.R
 
+/**
+ * Supports real Android System / Live Wallpaper ("system") with ZERO overdraw,
+ * plus memory-cached Coil downscaled wallpapers and ultra-fast vector gradients.
+ */
 @Composable
 fun WallpaperBackdrop(
     wallpaperId: String,
@@ -28,75 +30,98 @@ fun WallpaperBackdrop(
 ) {
     val context = LocalContext.current
     Box(modifier = modifier.fillMaxSize()) {
-        Crossfade(
-            targetState = wallpaperId to customWallpaperUri,
-            animationSpec = tween(260),
-            label = "wallpaper_crossfade"
-        ) { (wpId, customUri) ->
-            when {
-                wpId == "custom" && customUri.isNotBlank() -> {
-                    val req = remember(customUri) {
-                        ImageRequest.Builder(context)
-                            .data(customUri)
-                            .size(Size(1080, 1920))
-                            .crossfade(true)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = req,
-                        contentDescription = "Hình nền tùy chọn",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+        when {
+            wallpaperId == "system" -> {
+                // Transparent center lets Android's native / Live Wallpaper shine straight through at 0% GPU cost!
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Black.copy(alpha = 0.22f),
+                                    0.22f to Color.Transparent,
+                                    0.78f to Color.Transparent,
+                                    1.0f to Color.Black.copy(alpha = 0.28f)
+                                )
+                            )
+                        )
+                )
+            }
+            wallpaperId == "custom" && customWallpaperUri.isNotBlank() -> {
+                val req = remember(customWallpaperUri) {
+                    ImageRequest.Builder(context)
+                        .data(customWallpaperUri)
+                        .size(Size(1080, 1920))
+                        .crossfade(false)
+                        .build()
                 }
-                wpId == "sakura" || wpId == "cyber" || wpId == "matcha" -> {
-                    val resId = when (wpId) {
-                        "sakura" -> R.drawable.img_wallpaper_sakura_1797170369673
-                        "cyber" -> R.drawable.img_wallpaper_cyber_1797170370116
-                        else -> R.drawable.img_wallpaper_matcha_1797170370462
-                    }
-                    val req = remember(resId) {
-                        ImageRequest.Builder(context)
-                            .data(resId)
-                            .size(Size(1080, 1920))
-                            .crossfade(false)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = req,
-                        contentDescription = "Hình nền $wpId",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                AsyncImage(
+                    model = req,
+                    contentDescription = "Hình nền tùy chọn",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                EdgeReadabilityScrim()
+            }
+            wallpaperId == "sakura" || wallpaperId == "cyber" || wallpaperId == "matcha" -> {
+                val resId = when (wallpaperId) {
+                    "sakura" -> R.drawable.img_wallpaper_sakura_1797170369673
+                    "cyber" -> R.drawable.img_wallpaper_cyber_1797170370116
+                    else -> R.drawable.img_wallpaper_matcha_1797170370462
                 }
-                wpId == "starlight_aurora" -> StarlightAuroraCanvas()
-                wpId == "sunset_shrine" -> SunsetShrineCanvas()
-                wpId == "ocean_sora" -> OceanSoraCanvas()
-                else -> MaterialYouMeshCanvas()
+                val req = remember(resId) {
+                    ImageRequest.Builder(context)
+                        .data(resId)
+                        .size(Size(900, 1600))
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = req,
+                    contentDescription = "Hình nền $wallpaperId",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                EdgeReadabilityScrim()
+            }
+            wallpaperId == "starlight_aurora" -> {
+                StarlightAuroraCanvas()
+                EdgeReadabilityScrim()
+            }
+            wallpaperId == "sunset_shrine" -> {
+                SunsetShrineCanvas()
+                EdgeReadabilityScrim()
+            }
+            wallpaperId == "ocean_sora" -> {
+                OceanSoraCanvas()
+                EdgeReadabilityScrim()
+            }
+            else -> {
+                MaterialYouMeshCanvas()
             }
         }
-
-        // Subtle readability scrim at very top & bottom edges
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.Black.copy(alpha = 0.24f),
-                            0.18f to Color.Transparent,
-                            0.78f to Color.Transparent,
-                            1.0f to Color.Black.copy(alpha = 0.30f)
-                        )
-                    )
-                )
-        )
     }
 }
 
-/**
- * Lightweight downscaled wallpaper preview for Preset Studio cards so scrolling stays 120fps.
- */
+@Composable
+private fun EdgeReadabilityScrim() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Black.copy(alpha = 0.20f),
+                        0.16f to Color.Transparent,
+                        0.82f to Color.Transparent,
+                        1.0f to Color.Black.copy(alpha = 0.26f)
+                    )
+                )
+            )
+    )
+}
+
 @Composable
 fun WallpaperThumbnail(
     wallpaperId: String,
@@ -105,6 +130,21 @@ fun WallpaperThumbnail(
     val context = LocalContext.current
     Box(modifier = modifier.fillMaxSize()) {
         when (wallpaperId) {
+            "system" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFF1E293B),
+                                    Color(0xFF334155),
+                                    Color(0xFF0F172A)
+                                )
+                            )
+                        )
+                )
+            }
             "sakura", "cyber", "matcha" -> {
                 val resId = when (wallpaperId) {
                     "sakura" -> R.drawable.img_wallpaper_sakura_1797170369673
@@ -114,8 +154,8 @@ fun WallpaperThumbnail(
                 val req = remember(resId) {
                     ImageRequest.Builder(context)
                         .data(resId)
-                        .size(Size(480, 220))
-                        .crossfade(true)
+                        .size(Size(420, 200))
+                        .crossfade(false)
                         .build()
                 }
                 AsyncImage(
@@ -164,19 +204,6 @@ private fun StarlightAuroraCanvas() {
             radius = size.width * 0.65f,
             center = Offset(size.width * 0.80f, size.height * 0.56f)
         )
-        val starCoords = listOf(
-            0.12f to 0.14f, 0.28f to 0.20f, 0.45f to 0.11f, 0.72f to 0.16f,
-            0.86f to 0.25f, 0.18f to 0.42f, 0.64f to 0.36f, 0.82f to 0.48f,
-            0.34f to 0.60f, 0.55f to 0.72f, 0.14f to 0.76f, 0.88f to 0.78f
-        )
-        starCoords.forEachIndexed { idx, (nx, ny) ->
-            val alpha = 0.55f + (idx % 4) * 0.11f
-            drawCircle(
-                color = Color(0xFFFFF4D2).copy(alpha = alpha),
-                radius = (2.0f + (idx % 3) * 1.2f) * density,
-                center = Offset(size.width * nx, size.height * ny)
-            )
-        }
     }
 }
 
@@ -229,15 +256,6 @@ private fun OceanSoraCanvas() {
             radius = size.width * 0.68f,
             center = Offset(size.width * 0.75f, size.height * 0.22f)
         )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x557C4DFF), Color.Transparent),
-                center = Offset(size.width * 0.20f, size.height * 0.75f),
-                radius = size.width * 0.72f
-            ),
-            radius = size.width * 0.72f,
-            center = Offset(size.width * 0.20f, size.height * 0.75f)
-        )
     }
 }
 
@@ -245,37 +263,27 @@ private fun OceanSoraCanvas() {
 private fun MaterialYouMeshCanvas() {
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
-    val tertiary = MaterialTheme.colorScheme.tertiary
     val surface = MaterialTheme.colorScheme.background
 
     Canvas(modifier = Modifier.fillMaxSize()) {
         drawRect(color = surface)
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(primary.copy(alpha = 0.42f), Color.Transparent),
-                center = Offset(size.width * 0.18f, size.height * 0.20f),
+                colors = listOf(primary.copy(alpha = 0.35f), Color.Transparent),
+                center = Offset(size.width * 0.20f, size.height * 0.22f),
                 radius = size.width * 0.85f
             ),
             radius = size.width * 0.85f,
-            center = Offset(size.width * 0.18f, size.height * 0.20f)
+            center = Offset(size.width * 0.20f, size.height * 0.22f)
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(secondary.copy(alpha = 0.38f), Color.Transparent),
-                center = Offset(size.width * 0.85f, size.height * 0.48f),
+                colors = listOf(secondary.copy(alpha = 0.30f), Color.Transparent),
+                center = Offset(size.width * 0.85f, size.height * 0.52f),
                 radius = size.width * 0.82f
             ),
             radius = size.width * 0.82f,
-            center = Offset(size.width * 0.85f, size.height * 0.48f)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(tertiary.copy(alpha = 0.34f), Color.Transparent),
-                center = Offset(size.width * 0.35f, size.height * 0.85f),
-                radius = size.width * 0.75f
-            ),
-            radius = size.width * 0.75f,
-            center = Offset(size.width * 0.35f, size.height * 0.85f)
+            center = Offset(size.width * 0.85f, size.height * 0.52f)
         )
     }
 }

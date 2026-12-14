@@ -5,8 +5,11 @@ import android.view.KeyEvent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.DeviceTelemetryProvider
+import com.example.data.HomeLayoutMode
 import com.example.data.InstalledAppsRepository
+import com.example.data.KiraAppWidgetController
 import com.example.data.KiraFirestoreRepository
+import com.example.data.LocalLauncherPrefs
 import com.example.data.SpotlightEngine
 import com.example.data.VaultSecurity
 import com.example.model.AppFolder
@@ -36,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -61,7 +65,9 @@ class KiraLauncherViewModel(
     context: Context,
     private val firestoreRepository: KiraFirestoreRepository = KiraFirestoreRepository(context),
     private val appsRepository: InstalledAppsRepository = InstalledAppsRepository(context),
-    private val telemetryProvider: DeviceTelemetryProvider = DeviceTelemetryProvider(context)
+    private val telemetryProvider: DeviceTelemetryProvider = DeviceTelemetryProvider(context),
+    private val localPrefs: LocalLauncherPrefs = LocalLauncherPrefs(context),
+    val appWidgetController: KiraAppWidgetController = KiraAppWidgetController(context)
 ) : ViewModel() {
 
     private val _activeOverlay = MutableStateFlow(LauncherOverlay.NONE)
@@ -92,6 +98,18 @@ class KiraLauncherViewModel(
     val ramBoostInProgress: StateFlow<Boolean> = _ramBoostInProgress.asStateFlow()
 
     private val _manualTelemetry = MutableStateFlow<DeviceTelemetry?>(null)
+
+    val hostedWidgetIds: StateFlow<List<Int>> = localPrefs.hostedWidgetIds
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val homeLayoutMode: StateFlow<HomeLayoutMode> = localPrefs.homeLayoutMode
+        .catch { emit(HomeLayoutMode.CLASSIC_GRID) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), HomeLayoutMode.CLASSIC_GRID)
+
+    val showDynamicIsland: StateFlow<Boolean> = localPrefs.showDynamicIsland
+        .catch { emit(true) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), true)
 
     val installedApps: StateFlow<List<InstalledAppInfo>> = appsRepository.observeInstalledApps()
         .catch { emit(emptyList()) }
@@ -182,10 +200,47 @@ class KiraLauncherViewModel(
 
     init {
         viewModelScope.launch {
-            val apps = appsRepository.loadInstalledApps()
+            val apps = installedApps.first { it.isNotEmpty() }
             val defaultDock = apps.take(4).map { it.packageName }
             val defaultPinned = apps.drop(4).take(12).map { it.packageName }
             firestoreRepository.ensureDefaultConfig(defaultDock, defaultPinned)
+        }
+    }
+
+    fun onSystemWidgetBound(widgetId: Int) {
+        viewModelScope.launch {
+            localPrefs.addHostedWidgetId(widgetId)
+            showSnackbar("Đã thêm Widget Android vào Kệ tiện ích")
+        }
+    }
+
+    fun removeSystemWidget(widgetId: Int) {
+        viewModelScope.launch {
+            appWidgetController.deleteWidgetId(widgetId)
+            localPrefs.removeHostedWidgetId(widgetId)
+            showSnackbar("Đã gỡ Widget")
+        }
+    }
+
+    fun setHomeLayoutMode(mode: HomeLayoutMode) {
+        viewModelScope.launch {
+            localPrefs.setHomeLayoutMode(mode)
+            showSnackbar("Đã chuyển sang ${mode.displayName}")
+        }
+    }
+
+    fun toggleHomeLayoutMode() {
+        val next = if (homeLayoutMode.value == HomeLayoutMode.CLASSIC_GRID) {
+            HomeLayoutMode.KIRA_FLOW
+        } else {
+            HomeLayoutMode.CLASSIC_GRID
+        }
+        setHomeLayoutMode(next)
+    }
+
+    fun setShowDynamicIsland(enabled: Boolean) {
+        viewModelScope.launch {
+            localPrefs.setShowDynamicIsland(enabled)
         }
     }
 
