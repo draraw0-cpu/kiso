@@ -1,8 +1,12 @@
 package com.example.ui
 
+import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
-import android.view.KeyEvent
-import androidx.lifecycle.ViewModel
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.DeviceTelemetryProvider
 import com.example.data.HomeLayoutMode
@@ -27,366 +31,167 @@ import com.example.model.GestureAction
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
 import com.example.model.LauncherConfig
-import com.example.model.MascotMoodStyle
 import com.example.model.NoteAccentTag
 import com.example.model.QuickNote
 import com.example.model.SpotlightResult
 import com.example.model.ThemeStyle
-import com.example.model.UiState
-import com.example.model.UserPreset
-import com.google.firebase.firestore.FirebaseFirestoreException
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-enum class LauncherOverlay {
-    NONE,
-    DRAWER,
-    SPOTLIGHT,
-    PRESETS,
-    CUSTOMIZER,
-    VAULT,
-    GAMESPACE
-}
+/**
+ * Clean-slate Kira Launcher 4.0 ViewModel.
+ * - Local-First Instant Boot: Home renders on Frame 1 (<50ms) with zero loading spinner.
+ * - Silent Cloud Sync: Firestore syncs in background whenever signed in with Google.
+ * - 2-Tier Icon Pre-warming: Priority Home/Dock icons decoded immediately; remaining Drawer icons decoded in background batches.
+ */
+class KiraLauncherViewModel(application: Application) : AndroidViewModel(application) {
 
-enum class GestureSlot {
-    SWIPE_UP,
-    SWIPE_DOWN,
-    DOUBLE_TAP
-}
+    private val appContext = application.applicationContext
+    val appsRepository = InstalledAppsRepository(appContext)
+    val iconPackManager = IconPackManager(appContext)
+    val widgetController = KiraAppWidgetController(appContext)
+    val localPrefs = LocalLauncherPrefs(appContext)
+    private val telemetryProvider = DeviceTelemetryProvider(appContext)
+    private val firestoreRepository: KiraFirestoreRepository? = runCatching {
+        KiraFirestoreRepository(appContext)
+    }.getOrNull()
 
-class KiraLauncherViewModel(
-    context: Context,
-    val iconPackManager: IconPackManager = IconPackManager(context),
-    private val firestoreRepository: KiraFirestoreRepository = KiraFirestoreRepository(context),
-    private val appsRepository: InstalledAppsRepository = InstalledAppsRepository(context, iconPackManager),
-    private val telemetryProvider: DeviceTelemetryProvider = DeviceTelemetryProvider(context),
-    private val localPrefs: LocalLauncherPrefs = LocalLauncherPrefs(context),
-    val appWidgetController: KiraAppWidgetController = KiraAppWidgetController(context)
-) : ViewModel() {
+    private val _isSignedIn = MutableStateFlow(Firebase.auth.currentUser != null)
+    val isSignedIn: StateFlow<Boolean> = _isSignedIn.asStateFlow()
 
-    private val _activeOverlay = MutableStateFlow(LauncherOverlay.NONE)
-    val activeOverlay: StateFlow<LauncherOverlay> = _activeOverlay.asStateFlow()
+    private val _userDisplayName = MutableStateFlow(Firebase.auth.currentUser?.displayName ?: "")
+    val userDisplayName: StateFlow<String> = _userDisplayName.asStateFlow()
 
-    private val _edgePanelOpen = MutableStateFlow(false)
-    val edgePanelOpen: StateFlow<Boolean> = _edgePanelOpen.asStateFlow()
+    private val _userEmail = MutableStateFlow(Firebase.auth.currentUser?.email ?: "")
+    val userEmail: StateFlow<String> = _userEmail.asStateFlow()
 
-    private val _minimalMode = MutableStateFlow(false)
-    val minimalMode: StateFlow<Boolean> = _minimalMode.asStateFlow()
+    // Instant non-null config hydrated from Local DataStore first, then silently synced with Firestore
+    private val _config = MutableStateFlow(defaultStarterConfig())
+    val config: StateFlow<LauncherConfig> = _config.asStateFlow()
 
-    private val _editMode = MutableStateFlow(false)
-    val editMode: StateFlow<Boolean> = _editMode.asStateFlow()
+    private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
+    val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
 
-    private val _snackbarMessage = MutableStateFlow<String?>(null)
-    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+    private val _folders = MutableStateFlow<List<AppFolder>>(emptyList())
+    val folders: StateFlow<List<AppFolder>> = _folders.asStateFlow()
 
-    private val _vaultUnlocked = MutableStateFlow(false)
-    val vaultUnlocked: StateFlow<Boolean> = _vaultUnlocked.asStateFlow()
+    private val _quickNotes = MutableStateFlow<List<QuickNote>>(emptyList())
+    val quickNotes: StateFlow<List<QuickNote>> = _quickNotes.asStateFlow()
 
-    private val _flashlightOn = MutableStateFlow(false)
-    val flashlightOn: StateFlow<Boolean> = _flashlightOn.asStateFlow()
+    private val _iconPacks = MutableStateFlow<List<InstalledIconPack>>(emptyList())
+    val iconPacks: StateFlow<List<InstalledIconPack>> = _iconPacks.asStateFlow()
 
-    private val _mediaVolume = MutableStateFlow(appsRepository.getMediaVolumeFraction())
-    val mediaVolume: StateFlow<Float> = _mediaVolume.asStateFlow()
+    private val _telemetry = MutableStateFlow(telemetryProvider.readNow())
+    val telemetry: StateFlow<DeviceTelemetry> = _telemetry.asStateFlow()
 
-    private val _ramBoostInProgress = MutableStateFlow(false)
-    val ramBoostInProgress: StateFlow<Boolean> = _ramBoostInProgress.asStateFlow()
+    private val _spotlightQuery = MutableStateFlow("")
+    val spotlightQuery: StateFlow<String> = _spotlightQuery.asStateFlow()
 
-    private val _installedIconPacks = MutableStateFlow<List<InstalledIconPack>>(emptyList())
-    val installedIconPacks: StateFlow<List<InstalledIconPack>> = _installedIconPacks.asStateFlow()
+    private val _drawerSearchQuery = MutableStateFlow("")
+    val drawerSearchQuery: StateFlow<String> = _drawerSearchQuery.asStateFlow()
 
-    private val _livePingMs = MutableStateFlow(-1)
-    val livePingMs: StateFlow<Int> = _livePingMs.asStateFlow()
+    private val _selectedDrawerCategory = MutableStateFlow(AppCategory.ALL)
+    val selectedDrawerCategory: StateFlow<AppCategory> = _selectedDrawerCategory.asStateFlow()
 
-    private val _manualTelemetry = MutableStateFlow<DeviceTelemetry?>(null)
-
-    // Local-first optimistic override for instant 0ms drag-and-drop reordering
-    private val _optimisticPinnedOverride = MutableStateFlow<List<String>?>(null)
-    private var reorderSyncJob: Job? = null
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
     val hostedWidgets: StateFlow<List<HostedWidgetSpec>> = localPrefs.hostedWidgets
-        .catch { emit(emptyList()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val homeLayoutMode: StateFlow<HomeLayoutMode> = localPrefs.homeLayoutMode
-        .catch { emit(HomeLayoutMode.CLASSIC_GRID) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), HomeLayoutMode.CLASSIC_GRID)
-
-    val showDynamicIsland: StateFlow<Boolean> = localPrefs.showDynamicIsland
-        .catch { emit(true) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), true)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, HomeLayoutMode.CLASSIC_GRID)
 
     val selectedIconPack: StateFlow<String> = localPrefs.selectedIconPack
-        .catch { emit("") }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "")
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     val monochromeIcons: StateFlow<Boolean> = localPrefs.monochromeIcons
-        .catch { emit(false) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val perGameProfiles: StateFlow<Map<String, GameProfile>> = localPrefs.perGameProfiles
-        .catch { emit(emptyMap()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     val autoDndOnGame: StateFlow<Boolean> = localPrefs.autoDndOnGame
-        .catch { emit(false) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val installedApps: StateFlow<List<InstalledAppInfo>> = appsRepository.observeInstalledApps()
-        .catch { emit(emptyList()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    // Derived visible apps (excluding hidden apps)
+    val visibleApps: StateFlow<List<InstalledAppInfo>> = combine(_installedApps, _config) { apps, cfg ->
+        val hiddenSet = cfg.hiddenPackages.toHashSet()
+        if (hiddenSet.isEmpty()) apps else apps.filterNot { it.packageName in hiddenSet }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val telemetry: StateFlow<DeviceTelemetry> = combine(
-        telemetryProvider.observeTelemetry().catch { emit(DeviceTelemetry()) },
-        _manualTelemetry,
-        _livePingMs
-    ) { streamVal, overrideVal, pingMs ->
-        val base = overrideVal ?: streamVal
-        if (pingMs > 0) base.copy(networkPingMs = pingMs) else base
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), telemetryProvider.readNow())
+    // Derived Spotlight results
+    val spotlightResults: StateFlow<List<SpotlightResult>> = combine(_spotlightQuery, visibleApps) { q, apps ->
+        SpotlightEngine.search(q, apps)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val rawConfigState: StateFlow<UiState<LauncherConfig>> = firestoreRepository.observeLauncherConfig()
-        .map<LauncherConfig?, UiState<LauncherConfig>> { config ->
-            if (config == null) {
-                UiState.Success(defaultFallbackConfig())
-            } else {
-                UiState.Success(config)
-            }
-        }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            emit(UiState.Error(root.message ?: "Không thể đồng bộ cấu hình launcher."))
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+    // Derived Games list (auto-detected + user pinned)
+    val gameApps: StateFlow<List<InstalledAppInfo>> = combine(visibleApps, _config) { apps, cfg ->
+        val pinnedGames = cfg.gamePackages.toHashSet()
+        apps.filter { it.isDetectedGame || it.packageName in pinnedGames }
+            .sortedBy { it.label.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val configState: StateFlow<UiState<LauncherConfig>> = combine(
-        rawConfigState,
-        _optimisticPinnedOverride
-    ) { state, overridePinned ->
-        if (state is UiState.Success && overridePinned != null) {
-            UiState.Success(state.data.copy(pinnedHomePackages = overridePinned))
-        } else {
-            state
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-
-    val userPresets: StateFlow<List<UserPreset>> = firestoreRepository.observeUserPresets()
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            emit(emptyList())
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
-
-    val quickNotes: StateFlow<List<QuickNote>> = firestoreRepository.observeQuickNotes()
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            emit(emptyList())
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
-
-    val folders: StateFlow<List<AppFolder>> = firestoreRepository.observeFolders()
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            emit(emptyList())
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
-
-    val visibleApps: StateFlow<List<InstalledAppInfo>> = combine(installedApps, configState) { apps, cfgState ->
-        val hidden = (cfgState as? UiState.Success)?.data?.hiddenPackages?.toSet().orEmpty()
-        apps.filterNot { it.packageName in hidden }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
-
-    val hiddenApps: StateFlow<List<InstalledAppInfo>> = combine(installedApps, configState) { apps, cfgState ->
-        val hidden = (cfgState as? UiState.Success)?.data?.hiddenPackages?.toSet().orEmpty()
-        apps.filter { it.packageName in hidden }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
-
-    val gameApps: StateFlow<List<InstalledAppInfo>> = combine(visibleApps, configState) { apps, cfgState ->
-        val manualGames = (cfgState as? UiState.Success)?.data?.gamePackages?.toSet().orEmpty()
-        apps.filter { it.isDetectedGame || it.packageName in manualGames }
-            .sortedWith(
-                compareByDescending<InstalledAppInfo> { it.packageName in manualGames }
-                    .thenBy { it.label.lowercase() }
-            )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
-
-    val recentApps: StateFlow<List<InstalledAppInfo>> = combine(visibleApps, configState) { apps, cfgState ->
-        val recents = (cfgState as? UiState.Success)?.data?.recentPackages.orEmpty()
-        if (recents.isEmpty()) emptyList()
-        else {
-            val byPkg = apps.associateBy { it.packageName }
-            recents.mapNotNull { byPkg[it] }.take(8)
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    private var firestoreSyncJobs: List<Job> = emptyList()
+    private var prewarmJob: Job? = null
+    private var lastMonochromeTintArgb: Int = 0xFFFFFFFF.toInt()
+    private var lastMonochromeBgArgb: Int = 0xFF1F2430.toInt()
 
     init {
+        // 1. Hydrate local config immediately so Frame 1 reflects user's layout with ZERO spinner
         viewModelScope.launch {
-            val apps = installedApps.first { it.isNotEmpty() }
-            val defaultDock = apps.take(4).map { it.packageName }
-            val defaultPinned = apps.drop(4).take(12).map { it.packageName }
-            firestoreRepository.ensureDefaultConfig(defaultDock, defaultPinned)
-        }
-        refreshInstalledIconPacks()
-    }
-
-    // ---- Real Icon Pack & Material You Monochrome Engine ----
-    fun refreshInstalledIconPacks() {
-        viewModelScope.launch {
-            _installedIconPacks.value = iconPackManager.discoverIconPacks()
-        }
-    }
-
-    fun selectIconPack(packageName: String) {
-        viewModelScope.launch {
-            iconPackManager.clearCache()
-            localPrefs.setSelectedIconPack(packageName)
-            val label = if (packageName.isBlank()) "Icon gốc hệ thống"
-            else _installedIconPacks.value.firstOrNull { it.packageName == packageName }?.label ?: packageName
-            showSnackbar("Đã áp dụng: $label")
-        }
-    }
-
-    fun setMonochromeIcons(enabled: Boolean) {
-        viewModelScope.launch {
-            iconPackManager.clearCache()
-            localPrefs.setMonochromeIcons(enabled)
-            showSnackbar(if (enabled) "Đã bật Icon đơn sắc Material You" else "Đã tắt Icon đơn sắc")
-        }
-    }
-
-    // ---- Resizable Real Android AppWidgets ----
-    fun onSystemWidgetBound(widgetId: Int) {
-        viewModelScope.launch {
-            localPrefs.addHostedWidget(widgetId, WidgetSizeTier.MEDIUM)
-            appWidgetController.updateWidgetSizeOptions(widgetId, 340, WidgetSizeTier.MEDIUM.heightDp)
-            showSnackbar("Đã thêm Widget Android vào Kệ tiện ích")
-        }
-    }
-
-    fun cycleSystemWidgetSize(widgetId: Int) {
-        val current = hostedWidgets.value.firstOrNull { it.widgetId == widgetId } ?: return
-        val next = current.sizeTier.next()
-        viewModelScope.launch {
-            localPrefs.updateHostedWidgetTier(widgetId, next)
-            appWidgetController.updateWidgetSizeOptions(widgetId, 340, next.heightDp)
-            showSnackbar("Đã đổi cỡ Widget sang ${next.displayName}")
-        }
-    }
-
-    fun removeSystemWidget(widgetId: Int) {
-        viewModelScope.launch {
-            appWidgetController.deleteWidgetId(widgetId)
-            localPrefs.removeHostedWidgetId(widgetId)
-            showSnackbar("Đã gỡ Widget")
-        }
-    }
-
-    // ---- Direct Drag-and-Drop Reorder & Folder Merge (Local-First 0ms) ----
-    fun reorderHomeApps(newHeroOrder: List<String>) {
-        val cfg = currentConfig()
-        val currentPinned = cfg.pinnedHomePackages.ifEmpty {
-            val dockSet = cfg.dockPackages.toSet()
-            visibleApps.value.filterNot { it.packageName in dockSet }.take(12).map { it.packageName }
-        }
-        val heroSet = newHeroOrder.toSet()
-        val remaining = currentPinned.filterNot { it in heroSet }
-        val merged = (newHeroOrder + remaining).distinct().take(40)
-
-        // Instant local-first UI update
-        _optimisticPinnedOverride.value = merged
-        reorderSyncJob?.cancel()
-        reorderSyncJob = viewModelScope.launch {
-            delay(350L)
-            firestoreRepository.updateConfig(mapOf("pinnedHomePackages" to merged))
-            delay(400L)
-            _optimisticPinnedOverride.value = null
-        }
-    }
-
-    fun mergeAppsIntoFolder(sourcePkg: String, targetPkg: String) {
-        if (sourcePkg == targetPkg) return
-        val appsByPkg = visibleApps.value.associateBy { it.packageName }
-        val sourceApp = appsByPkg[sourcePkg]
-        val targetApp = appsByPkg[targetPkg]
-
-        val suggestedName = when {
-            sourceApp != null && targetApp != null && sourceApp.category == targetApp.category && sourceApp.category != AppCategory.ALL ->
-                sourceApp.category.displayName
-            sourceApp?.isDetectedGame == true || targetApp?.isDetectedGame == true -> "Trò chơi"
-            else -> "Thư mục mới"
-        }
-
-        val currentPinned = currentConfig().pinnedHomePackages
-        val updatedPinned = currentPinned.filterNot { it == sourcePkg || it == targetPkg }
-        _optimisticPinnedOverride.value = updatedPinned
-
-        viewModelScope.launch {
-            firestoreRepository.createFolder(
-                name = suggestedName,
-                accentTag = NoteAccentTag.SAKURA,
-                packages = listOf(targetPkg, sourcePkg)
-            ).onSuccess {
-                firestoreRepository.updateConfig(mapOf("pinnedHomePackages" to updatedPinned))
-                showSnackbar("Đã gộp thành thư mục \"$suggestedName\"")
-            }.onFailure {
-                showSnackbar("Chưa thể gộp thư mục")
+            localPrefs.readCachedConfig()?.let { cached ->
+                _config.value = cached
             }
-            delay(300L)
-            _optimisticPinnedOverride.value = null
         }
-    }
 
-    fun setHomeLayoutMode(mode: HomeLayoutMode) {
+        // 2. Observe installed apps + auto-seed default Home/Dock + 2-tier icon pre-warm
         viewModelScope.launch {
-            localPrefs.setHomeLayoutMode(mode)
-            showSnackbar("Đã chuyển sang ${mode.displayName}")
+            appsRepository.observeInstalledApps().collect { apps ->
+                _installedApps.value = apps
+                ensureHomeAndDockSeeded(apps)
+                triggerIconPrewarm(apps)
+            }
         }
-    }
 
-    fun toggleHomeLayoutMode() {
-        val next = if (homeLayoutMode.value == HomeLayoutMode.CLASSIC_GRID) {
-            HomeLayoutMode.KIRA_FLOW
-        } else {
-            HomeLayoutMode.CLASSIC_GRID
-        }
-        setHomeLayoutMode(next)
-    }
-
-    fun setShowDynamicIsland(enabled: Boolean) {
+        // 3. Observe live device telemetry (Clock, Battery °C, RAM, Display Hz, Thermal)
         viewModelScope.launch {
-            localPrefs.setShowDynamicIsland(enabled)
+            telemetryProvider.observeTelemetry().collect { snap ->
+                _telemetry.value = snap
+            }
+        }
+
+        // 4. Discover installed Play Store Icon Packs in background
+        viewModelScope.launch {
+            _iconPacks.value = iconPackManager.discoverIconPacks()
+        }
+
+        // 5. Re-prewarm icons whenever icon pack or monochrome toggle changes
+        viewModelScope.launch {
+            combine(selectedIconPack, monochromeIcons) { pack, mono -> pack to mono }.collect {
+                val apps = _installedApps.value
+                if (apps.isNotEmpty()) {
+                    triggerIconPrewarm(apps)
+                }
+            }
+        }
+
+        // 6. Start silent Firestore sync if user is already signed in
+        if (Firebase.auth.currentUser != null) {
+            onUserAuthenticated()
         }
     }
 
-    private fun currentConfig(): LauncherConfig =
-        (configState.value as? UiState.Success)?.data ?: defaultFallbackConfig()
-
-    private fun defaultFallbackConfig(): LauncherConfig {
+    private fun defaultStarterConfig(): LauncherConfig {
         val starter = BuiltInPresets.all.first()
         return LauncherConfig(
             activePresetId = starter.id,
@@ -400,227 +205,157 @@ class KiraLauncherViewModel(
             showLabels = starter.showLabels,
             glassBlurAlpha = starter.glassBlurAlpha,
             wallpaperId = starter.wallpaperId,
-            enabledWidgets = starter.enabledWidgets,
-            mascotEnabled = starter.mascotEnabled,
-            mascotMoodStyle = starter.mascotMoodStyle.name
+            mascotEnabled = false
         )
     }
 
-    fun openOverlay(overlay: LauncherOverlay) {
-        _editMode.value = false
-        _edgePanelOpen.value = false
-        if (overlay != LauncherOverlay.VAULT) {
-            _vaultUnlocked.value = false
-        }
-        if (overlay == LauncherOverlay.GAMESPACE) {
-            refreshNetworkPing()
-        }
-        if (overlay == LauncherOverlay.CUSTOMIZER) {
-            refreshInstalledIconPacks()
-        }
-        _activeOverlay.value = overlay
-    }
+    private fun ensureHomeAndDockSeeded(apps: List<InstalledAppInfo>) {
+        if (apps.isEmpty()) return
+        val current = _config.value
+        val appPkgs = apps.map { it.packageName }.toSet()
+        val validDock = current.dockPackages.filter { it in appPkgs }
+        val validPinned = current.pinnedHomePackages.filter { it in appPkgs }
 
-    fun closeOverlay() {
-        _activeOverlay.value = LauncherOverlay.NONE
-        _vaultUnlocked.value = false
-    }
+        if (validDock.isNotEmpty() || validPinned.isNotEmpty()) return
 
-    fun openEdgePanel() {
-        _mediaVolume.value = appsRepository.getMediaVolumeFraction()
-        _edgePanelOpen.value = true
-    }
+        val preferredDock = pickSmartDock(apps)
+        val dockSet = preferredDock.toSet()
+        val defaultPinned = apps
+            .filterNot { it.packageName in dockSet }
+            .take(12)
+            .map { it.packageName }
 
-    fun closeEdgePanel() {
-        _edgePanelOpen.value = false
-    }
-
-    fun toggleEditMode(enabled: Boolean = !_editMode.value) {
-        _editMode.value = enabled
-    }
-
-    fun toggleMinimalMode() {
-        _minimalMode.value = !_minimalMode.value
-        showSnackbar(if (_minimalMode.value) "Đã bật chế độ tối giản" else "Đã hiện lại toàn bộ giao diện")
-    }
-
-    fun clearSnackbar() {
-        _snackbarMessage.value = null
-    }
-
-    fun showSnackbar(message: String) {
-        _snackbarMessage.value = message
-    }
-
-    fun executeGesture(action: GestureAction) {
-        when (action) {
-            GestureAction.OPEN_DRAWER -> openOverlay(LauncherOverlay.DRAWER)
-            GestureAction.OPEN_SPOTLIGHT -> openOverlay(LauncherOverlay.SPOTLIGHT)
-            GestureAction.OPEN_PRESETS -> openOverlay(LauncherOverlay.PRESETS)
-            GestureAction.OPEN_VAULT -> openOverlay(LauncherOverlay.VAULT)
-            GestureAction.OPEN_GAMESPACE -> openOverlay(LauncherOverlay.GAMESPACE)
-            GestureAction.TOGGLE_MINIMAL -> toggleMinimalMode()
-        }
-    }
-
-    private fun commitConfigUpdate(updates: Map<String, Any>, successToast: String? = null) {
-        viewModelScope.launch {
-            val result = firestoreRepository.updateConfig(updates)
-            result.onSuccess {
-                if (successToast != null) showSnackbar(successToast)
-            }.onFailure { err ->
-                showSnackbar("Chưa thể đồng bộ: ${err.localizedMessage ?: "Lỗi kết nối"}")
-            }
-        }
-    }
-
-    // ---- Pro Game Space ----
-    fun refreshNetworkPing() {
-        viewModelScope.launch {
-            val ms = telemetryProvider.measureNetworkPingMs()
-            _livePingMs.value = ms
-        }
-    }
-
-    fun setGameProfile(profile: GameProfile) {
-        val updates = mutableMapOf<String, Any>("gameProfile" to profile.name)
-        if (profile == GameProfile.PRO_GAMER) {
-            updates["mascotEnabled"] = false
-        }
-        commitConfigUpdate(
-            updates = updates,
-            successToast = "Đã chuyển chế độ ${profile.displayName} (${profile.badge})"
+        val updated = current.copy(
+            dockPackages = preferredDock,
+            pinnedHomePackages = defaultPinned
         )
-    }
-
-    fun setPerGameProfile(packageName: String, profile: GameProfile) {
+        _config.value = updated
         viewModelScope.launch {
-            localPrefs.setGameSpecificProfile(packageName, profile)
-            showSnackbar("Đã đặt hồ sơ riêng: ${profile.displayName}")
+            localPrefs.saveCachedConfig(updated)
         }
     }
 
-    fun setAutoDndOnGame(enabled: Boolean) {
-        viewModelScope.launch {
-            localPrefs.setAutoDndOnGame(enabled)
-            if (enabled && !appsRepository.isDndPolicyGranted()) {
-                showSnackbar("Mở cài đặt Không làm phiền để cấp quyền tự động bật khi vào game")
+    private fun pickSmartDock(apps: List<InstalledAppInfo>): List<String> {
+        val priorities = listOf("dialer", "phone", "messaging", "sms", "chrome", "browser", "camera", "gallery", "photos")
+        val picked = mutableListOf<String>()
+        for (hint in priorities) {
+            val found = apps.firstOrNull { app ->
+                app.packageName !in picked && app.packageName.lowercase().contains(hint)
+            }
+            if (found != null) picked.add(found.packageName)
+            if (picked.size >= 5) break
+        }
+        for (app in apps) {
+            if (picked.size >= 5) break
+            if (app.packageName !in picked) picked.add(app.packageName)
+        }
+        return picked.take(5)
+    }
+
+    fun updateMonochromePalette(tintArgb: Int, bgArgb: Int) {
+        if (tintArgb != lastMonochromeTintArgb || bgArgb != lastMonochromeBgArgb) {
+            lastMonochromeTintArgb = tintArgb
+            lastMonochromeBgArgb = bgArgb
+            if (monochromeIcons.value && _installedApps.value.isNotEmpty()) {
+                triggerIconPrewarm(_installedApps.value)
             }
         }
     }
 
-    fun addGamePackage(packageName: String) {
-        val current = currentConfig().gamePackages.toMutableList()
-        if (packageName !in current) {
-            if (current.size >= 40) {
-                showSnackbar("Không gian Trò chơi hỗ trợ tối đa 40 game ghim tay")
-                return
+    private fun triggerIconPrewarm(apps: List<InstalledAppInfo>) {
+        prewarmJob?.cancel()
+        val pack = selectedIconPack.value
+        val mono = monochromeIcons.value
+        val tint = lastMonochromeTintArgb
+        val bg = lastMonochromeBgArgb
+        val cfg = _config.value
+        val prioritySet = (cfg.dockPackages + cfg.pinnedHomePackages).toSet()
+        val priorityApps = apps.filter { it.packageName in prioritySet }.ifEmpty { apps.take(20) }
+        val restApps = apps.filterNot { it.packageName in prioritySet }
+
+        prewarmJob = viewModelScope.launch {
+            iconPackManager.prewarmPriority(priorityApps, pack, mono, tint, bg)
+            iconPackManager.prewarmAllInBackground(restApps, pack, mono, tint, bg)
+        }
+    }
+
+    // ---- Auth & Silent Cloud Sync ----
+
+    fun onUserAuthenticated() {
+        val user = Firebase.auth.currentUser ?: return
+        _isSignedIn.value = true
+        _userDisplayName.value = user.displayName ?: "Người dùng Kira"
+        _userEmail.value = user.email ?: ""
+        startFirestoreObservers()
+    }
+
+    fun onUserSignedOut() {
+        firestoreSyncJobs.forEach { it.cancel() }
+        firestoreSyncJobs = emptyList()
+        _isSignedIn.value = false
+        _userDisplayName.value = ""
+        _userEmail.value = ""
+    }
+
+    private fun startFirestoreObservers() {
+        val repo = firestoreRepository ?: return
+        firestoreSyncJobs.forEach { it.cancel() }
+
+        val cfgJob = viewModelScope.launch {
+            val current = _config.value
+            repo.ensureDefaultConfig(
+                defaultDock = current.dockPackages,
+                defaultPinned = current.pinnedHomePackages
+            )
+            repo.observeLauncherConfig()
+                .catch { /* Silent offline tolerance — local cache stays active */ }
+                .collect { remote ->
+                    if (remote != null) {
+                        val merged = remote.copy(
+                            wallpaperId = remote.wallpaperId.ifBlank { "system" },
+                            dockPackages = remote.dockPackages.ifEmpty { _config.value.dockPackages },
+                            pinnedHomePackages = remote.pinnedHomePackages.ifEmpty { _config.value.pinnedHomePackages }
+                        )
+                        _config.value = merged
+                        localPrefs.saveCachedConfig(merged)
+                    }
+                }
+        }
+
+        val folderJob = viewModelScope.launch {
+            repo.observeFolders()
+                .catch { /* Offline tolerance */ }
+                .collect { list -> _folders.value = list }
+        }
+
+        val notesJob = viewModelScope.launch {
+            repo.observeQuickNotes()
+                .catch { /* Offline tolerance */ }
+                .collect { list -> _quickNotes.value = list }
+        }
+
+        firestoreSyncJobs = listOf(cfgJob, folderJob, notesJob)
+    }
+
+    // ---- Optimistic Config Mutation (Local + Silent Cloud Sync) ----
+
+    private fun mutateConfig(
+        cloudUpdates: Map<String, Any>,
+        transform: (LauncherConfig) -> LauncherConfig
+    ) {
+        val next = transform(_config.value)
+        _config.value = next
+        viewModelScope.launch {
+            localPrefs.saveCachedConfig(next)
+            if (_isSignedIn.value) {
+                firestoreRepository?.updateConfig(cloudUpdates)
             }
-            current.add(packageName)
-            commitConfigUpdate(mapOf("gamePackages" to current), "Đã thêm vào Không gian Trò chơi")
         }
     }
 
-    fun removeGamePackage(packageName: String) {
-        val current = currentConfig().gamePackages.filterNot { it == packageName }
-        commitConfigUpdate(mapOf("gamePackages" to current), "Đã bỏ ghim khỏi Không gian Trò chơi")
-    }
-
-    fun boostGameMemory() {
-        if (_ramBoostInProgress.value) return
-        viewModelScope.launch {
-            _ramBoostInProgress.value = true
-            val beforeAvail = telemetryProvider.readNow().ramAvailableGb
-            withContext(Dispatchers.Default) {
-                appsRepository.triggerMemoryTrim()
-                delay(450L)
-            }
-            val ping = telemetryProvider.measureNetworkPingMs()
-            _livePingMs.value = ping
-            val after = telemetryProvider.readNow().copy(networkPingMs = ping)
-            _manualTelemetry.value = after
-            _ramBoostInProgress.value = false
-            val freedMb = (((after.ramAvailableGb - beforeAvail).coerceAtLeast(0f)) * 1024f).toInt()
-            val msg = if (freedMb >= 20) {
-                "Đã tối ưu bộ nhớ • Giải phóng ~${freedMb} MB • RAM trống ${after.ramAvailableGb} GB"
-            } else {
-                "Hệ thống đã sẵn sàng chiến game • RAM trống ${after.ramAvailableGb} GB (${after.refreshRateHz}Hz)"
-            }
-            showSnackbar(msg)
-            delay(3000L)
-            _manualTelemetry.value = null
-        }
-    }
-
-    fun launchGame(packageName: String) {
-        val effectiveProfile = perGameProfiles.value[packageName] ?: currentConfig().resolvedGameProfile()
-        if (effectiveProfile == GameProfile.PRO_GAMER) {
-            appsRepository.triggerMemoryTrim()
-        }
-        if (autoDndOnGame.value) {
-            appsRepository.tryEnablePriorityDnd()
-        }
-        launchApp(packageName)
-    }
-
-    // ---- Edge Panel Hardware Controls ----
-    fun toggleFlashlight() {
-        val target = !_flashlightOn.value
-        val ok = appsRepository.toggleFlashlight(target)
-        if (ok) {
-            _flashlightOn.value = target
-            showSnackbar(if (target) "Đã bật đèn pin" else "Đã tắt đèn pin")
-        } else {
-            showSnackbar("Thiết bị không hỗ trợ bật đèn pin nhanh")
-        }
-    }
-
-    fun setMediaVolume(fraction: Float) {
-        val clamped = fraction.coerceIn(0f, 1f)
-        _mediaVolume.value = clamped
-        appsRepository.setMediaVolumeFraction(clamped)
-    }
-
-    fun openWifiSettings() = appsRepository.openWifiSettings()
-    fun openBluetoothSettings() = appsRepository.openBluetoothSettings()
-    fun openDisplaySettings() = appsRepository.openDisplaySettings()
-    fun openDndSettings() = appsRepository.openDndSettings()
-    fun openCameraApp() = appsRepository.openCameraApp()
-
-    // ---- Home App Folders ----
-    fun createFolder(name: String, accentTag: NoteAccentTag, packages: List<String>) {
-        if (name.isBlank()) {
-            showSnackbar("Vui lòng nhập tên thư mục")
-            return
-        }
-        viewModelScope.launch {
-            firestoreRepository.createFolder(name, accentTag, packages)
-                .onSuccess { showSnackbar("Đã tạo thư mục \"$name\"") }
-                .onFailure { showSnackbar("Chưa thể tạo thư mục") }
-        }
-    }
-
-    fun updateFolder(folderId: String, name: String, accentTag: NoteAccentTag, packages: List<String>) {
-        if (name.isBlank()) return
-        viewModelScope.launch {
-            firestoreRepository.updateFolder(folderId, name, accentTag, packages)
-                .onSuccess { showSnackbar("Đã cập nhật thư mục \"$name\"") }
-                .onFailure { showSnackbar("Chưa thể cập nhật thư mục") }
-        }
-    }
-
-    fun deleteFolder(folderId: String) {
-        viewModelScope.launch {
-            firestoreRepository.deleteFolder(folderId)
-                .onSuccess { showSnackbar("Đã xóa thư mục") }
-                .onFailure { showSnackbar("Chưa thể xóa thư mục") }
-        }
-    }
-
-    // ---- Presets ----
     fun applyBuiltInPreset(preset: BuiltInPreset) {
-        commitConfigUpdate(
-            updates = mapOf(
+        mutateConfig(
+            cloudUpdates = mapOf(
                 "activePresetId" to preset.id,
                 "themeStyle" to preset.themeStyle.name,
                 "darkMode" to preset.darkMode.name,
@@ -630,298 +365,416 @@ class KiraLauncherViewModel(
                 "iconShape" to preset.iconShape.name,
                 "iconScale" to preset.iconScale,
                 "showLabels" to preset.showLabels,
-                "glassBlurAlpha" to preset.glassBlurAlpha,
                 "wallpaperId" to preset.wallpaperId,
-                "enabledWidgets" to preset.enabledWidgets,
-                "mascotEnabled" to preset.mascotEnabled,
-                "mascotMoodStyle" to preset.mascotMoodStyle.name
-            ),
-            successToast = "Đã áp dụng Preset ${preset.name}"
-        )
-    }
-
-    fun applyUserPreset(preset: UserPreset) {
-        commitConfigUpdate(
-            updates = mapOf(
-                "activePresetId" to preset.id.ifBlank { "custom" },
-                "themeStyle" to preset.themeStyle,
-                "darkMode" to preset.darkMode,
-                "useDynamicColor" to preset.useDynamicColor,
-                "gridColumns" to preset.gridColumns.coerceIn(4, 5),
-                "gridRows" to preset.gridRows.coerceIn(4, 7),
-                "iconShape" to preset.iconShape,
-                "iconScale" to preset.iconScale.coerceIn(0.8, 1.3),
-                "showLabels" to preset.showLabels,
-                "glassBlurAlpha" to preset.glassBlurAlpha.coerceIn(0.1, 0.95),
-                "wallpaperId" to preset.wallpaperId.ifBlank { "sakura" },
-                "enabledWidgets" to preset.enabledWidgets.take(10),
-                "mascotEnabled" to preset.mascotEnabled,
-                "mascotMoodStyle" to preset.mascotMoodStyle
-            ),
-            successToast = "Đã áp dụng Preset ${preset.name}"
-        )
-    }
-
-    fun saveCurrentAsCustomPreset(name: String, tagline: String) {
-        val cleanName = name.trim()
-        if (cleanName.isEmpty()) {
-            showSnackbar("Vui lòng nhập tên cho Preset")
-            return
-        }
-        viewModelScope.launch {
-            val result = firestoreRepository.saveCustomPreset(cleanName, tagline.trim(), currentConfig())
-            result.onSuccess {
-                showSnackbar("Đã lưu Preset \"$cleanName\" lên đám mây")
-            }.onFailure { err ->
-                showSnackbar("Lưu Preset thất bại: ${err.localizedMessage ?: "Lỗi"}")
-            }
-        }
-    }
-
-    fun deleteUserPreset(presetId: String) {
-        viewModelScope.launch {
-            firestoreRepository.deleteCustomPreset(presetId)
-                .onSuccess { showSnackbar("Đã xóa Preset") }
-                .onFailure { showSnackbar("Không thể xóa Preset") }
-        }
-    }
-
-    // ---- Customizer Controls ----
-    fun updateThemeStyle(style: ThemeStyle) {
-        commitConfigUpdate(
-            mapOf(
-                "themeStyle" to style.name,
-                "useDynamicColor" to (style == ThemeStyle.MATERIAL_YOU),
-                "activePresetId" to "custom"
+                "customWallpaperUri" to ""
             )
-        )
-    }
-
-    fun updateDarkMode(mode: DarkModeOption) {
-        commitConfigUpdate(mapOf("darkMode" to mode.name))
-    }
-
-    fun toggleQuickDarkMode() {
-        val next = when (currentConfig().resolvedDarkMode()) {
-            DarkModeOption.DARK -> DarkModeOption.LIGHT
-            else -> DarkModeOption.DARK
+        ) {
+            it.copy(
+                activePresetId = preset.id,
+                themeStyle = preset.themeStyle.name,
+                darkMode = preset.darkMode.name,
+                useDynamicColor = preset.useDynamicColor,
+                gridColumns = preset.gridColumns,
+                gridRows = preset.gridRows,
+                iconShape = preset.iconShape.name,
+                iconScale = preset.iconScale,
+                showLabels = preset.showLabels,
+                wallpaperId = preset.wallpaperId,
+                customWallpaperUri = ""
+            )
         }
-        updateDarkMode(next)
-        showSnackbar(if (next == DarkModeOption.DARK) "Đã chuyển sang Chế độ Tối" else "Đã chuyển sang Chế độ Sáng")
+        showBanner("Đã áp dụng phong cách ${preset.name}")
     }
 
-    fun updateDynamicColor(enabled: Boolean) {
-        commitConfigUpdate(mapOf("useDynamicColor" to enabled))
+    fun setThemeStyle(style: ThemeStyle) {
+        mutateConfig(mapOf("themeStyle" to style.name)) { it.copy(themeStyle = style.name) }
     }
 
-    fun updateGrid(columns: Int, rows: Int) {
-        commitConfigUpdate(
-            mapOf(
-                "gridColumns" to columns.coerceIn(4, 5),
-                "gridRows" to rows.coerceIn(4, 7)
-            )
-        )
+    fun setDarkMode(mode: DarkModeOption) {
+        mutateConfig(mapOf("darkMode" to mode.name)) { it.copy(darkMode = mode.name) }
     }
 
-    fun updateIconShape(shape: IconShapeStyle) {
-        commitConfigUpdate(mapOf("iconShape" to shape.name))
+    fun setUseDynamicColor(enabled: Boolean) {
+        mutateConfig(mapOf("useDynamicColor" to enabled)) { it.copy(useDynamicColor = enabled) }
     }
 
-    fun updateIconScale(scale: Float) {
-        commitConfigUpdate(mapOf("iconScale" to scale.toDouble().coerceIn(0.8, 1.3)))
+    fun setGridColumns(columns: Int) {
+        val safe = columns.coerceIn(4, 5)
+        mutateConfig(mapOf("gridColumns" to safe)) { it.copy(gridColumns = safe) }
     }
 
-    fun updateShowLabels(show: Boolean) {
-        commitConfigUpdate(mapOf("showLabels" to show))
+    fun setIconShape(shape: IconShapeStyle) {
+        mutateConfig(mapOf("iconShape" to shape.name)) { it.copy(iconShape = shape.name) }
     }
 
-    fun updateGlassAlpha(alpha: Float) {
-        commitConfigUpdate(mapOf("glassBlurAlpha" to alpha.toDouble().coerceIn(0.1, 0.95)))
+    fun setIconScale(scale: Float) {
+        val safe = scale.toDouble().coerceIn(0.85, 1.2)
+        mutateConfig(mapOf("iconScale" to safe)) { it.copy(iconScale = safe) }
     }
 
-    fun updateWallpaper(wallpaperId: String) {
-        commitConfigUpdate(
-            mapOf(
-                "wallpaperId" to wallpaperId,
-                "activePresetId" to "custom"
-            )
-        )
+    fun setShowLabels(show: Boolean) {
+        mutateConfig(mapOf("showLabels" to show)) { it.copy(showLabels = show) }
+    }
+
+    fun setWallpaperId(id: String) {
+        mutateConfig(mapOf("wallpaperId" to id, "customWallpaperUri" to "")) {
+            it.copy(wallpaperId = id, customWallpaperUri = "")
+        }
     }
 
     fun setCustomWallpaperUri(uriString: String) {
-        commitConfigUpdate(
-            mapOf(
-                "wallpaperId" to "custom",
-                "customWallpaperUri" to uriString.take(500)
-            ),
-            successToast = "Đã đổi hình nền từ thư viện ảnh"
-        )
-    }
-
-    fun toggleWidget(widgetId: String) {
-        val current = currentConfig().enabledWidgets.toMutableList()
-        if (widgetId in current) {
-            current.remove(widgetId)
-        } else if (current.size < 10) {
-            current.add(widgetId)
+        mutateConfig(mapOf("wallpaperId" to "custom", "customWallpaperUri" to uriString)) {
+            it.copy(wallpaperId = "custom", customWallpaperUri = uriString)
         }
-        commitConfigUpdate(mapOf("enabledWidgets" to current))
+        showBanner("Đã cập nhật hình nền từ thư viện")
     }
 
-    fun toggleMascot(enabled: Boolean) {
-        commitConfigUpdate(mapOf("mascotEnabled" to enabled))
+    fun setDoubleTapAction(action: GestureAction) {
+        mutateConfig(mapOf("doubleTapAction" to action.name)) { it.copy(doubleTapAction = action.name) }
     }
 
-    fun updateMascotMood(mood: MascotMoodStyle) {
-        commitConfigUpdate(mapOf("mascotMoodStyle" to mood.name))
-    }
-
-    fun updateMascotPosition(normX: Float, normY: Float) {
-        commitConfigUpdate(
-            mapOf(
-                "mascotPosX" to normX.toDouble().coerceIn(0.05, 0.92),
-                "mascotPosY" to normY.toDouble().coerceIn(0.08, 0.78)
-            )
-        )
-    }
-
-    fun updateGesture(slot: GestureSlot, action: GestureAction) {
-        val key = when (slot) {
-            GestureSlot.SWIPE_UP -> "swipeUpAction"
-            GestureSlot.SWIPE_DOWN -> "swipeDownAction"
-            GestureSlot.DOUBLE_TAP -> "doubleTapAction"
+    fun toggleDarkModeQuick() {
+        val next = when (_config.value.resolvedDarkMode()) {
+            DarkModeOption.DARK -> DarkModeOption.LIGHT
+            else -> DarkModeOption.DARK
         }
-        commitConfigUpdate(mapOf(key to action.name))
+        setDarkMode(next)
     }
 
-    // ---- Home & Dock App Pinning ----
-    fun pinAppToHome(packageName: String) {
-        val current = currentConfig().pinnedHomePackages.toMutableList()
-        if (packageName !in current) {
-            if (current.size >= 40) {
-                showSnackbar("Màn hình chính đã đạt tối đa 40 ứng dụng ghim")
-                return
-            }
-            current.add(packageName)
-            commitConfigUpdate(mapOf("pinnedHomePackages" to current), "Đã ghim lên màn hình chính")
-        } else {
-            showSnackbar("Ứng dụng đã có trên màn hình chính")
-        }
+    // ---- Home Grid, Dock & Folder Operations ----
+
+    fun reorderHomePackages(newOrder: List<String>) {
+        val clean = newOrder.distinct().take(40)
+        mutateConfig(mapOf("pinnedHomePackages" to clean)) { it.copy(pinnedHomePackages = clean) }
     }
 
-    fun unpinAppFromHome(packageName: String) {
-        val current = currentConfig().pinnedHomePackages.filterNot { it == packageName }
-        commitConfigUpdate(mapOf("pinnedHomePackages" to current), "Đã gỡ khỏi màn hình chính")
+    fun pinToHome(packageName: String) {
+        val current = _config.value.pinnedHomePackages
+        if (packageName in current) return
+        val next = (current + packageName).distinct().take(40)
+        mutateConfig(mapOf("pinnedHomePackages" to next)) { it.copy(pinnedHomePackages = next) }
+        showBanner("Đã ghim ra Màn hình chính")
+    }
+
+    fun unpinFromHome(packageName: String) {
+        val next = _config.value.pinnedHomePackages.filterNot { it == packageName }
+        mutateConfig(mapOf("pinnedHomePackages" to next)) { it.copy(pinnedHomePackages = next) }
     }
 
     fun toggleDockApp(packageName: String) {
-        val current = currentConfig().dockPackages.toMutableList()
-        if (packageName in current) {
-            current.remove(packageName)
-            commitConfigUpdate(mapOf("dockPackages" to current), "Đã gỡ khỏi thanh Dock")
+        val current = _config.value.dockPackages
+        val next = if (packageName in current) {
+            current.filterNot { it == packageName }
         } else {
             if (current.size >= 5) {
-                showSnackbar("Thanh Dock nổi chứa tối đa 5 ứng dụng")
+                showBanner("Thanh Dock tối đa 5 ứng dụng")
                 return
             }
-            current.add(packageName)
-            commitConfigUpdate(mapOf("dockPackages" to current), "Đã thêm vào thanh Dock")
+            current + packageName
         }
+        mutateConfig(mapOf("dockPackages" to next)) { it.copy(dockPackages = next) }
     }
 
-    // ---- Private App Vault ----
-    fun setVaultPin(pin: String): Boolean {
-        if (pin.length !in 4..6 || !pin.all { it.isDigit() }) {
-            showSnackbar("Mã PIN cần từ 4 đến 6 chữ số")
-            return false
+    fun mergeAppsIntoFolder(sourcePkg: String, targetPkg: String) {
+        if (sourcePkg == targetPkg) return
+        val sourceApp = _installedApps.value.firstOrNull { it.packageName == sourcePkg }
+        val targetApp = _installedApps.value.firstOrNull { it.packageName == targetPkg }
+        val folderName = targetApp?.category?.displayName ?: "Thư mục"
+        val packages = listOf(targetPkg, sourcePkg).distinct()
+
+        // Remove merged apps from standalone pinned list
+        val remainingPinned = _config.value.pinnedHomePackages
+            .filterNot { it == sourcePkg || it == targetPkg }
+        mutateConfig(mapOf("pinnedHomePackages" to remainingPinned)) {
+            it.copy(pinnedHomePackages = remainingPinned)
         }
-        val salt = VaultSecurity.generateSalt()
-        val hash = VaultSecurity.hashPin(pin, salt)
-        commitConfigUpdate(
-            mapOf("vaultPinHash" to hash, "vaultSalt" to salt),
-            successToast = "Đã thiết lập mã PIN Két riêng tư"
+
+        // Optimistic folder creation + Firestore persistence
+        val tempId = "local_${System.currentTimeMillis()}"
+        val optimistic = AppFolder(
+            id = tempId,
+            name = folderName,
+            accentTag = NoteAccentTag.SORA.name,
+            packages = packages
         )
-        _vaultUnlocked.value = true
-        return true
-    }
+        _folders.value = _folders.value + optimistic
 
-    fun attemptUnlockVault(pin: String): Boolean {
-        val cfg = currentConfig()
-        val valid = VaultSecurity.verifyPin(pin, cfg.vaultSalt, cfg.vaultPinHash)
-        if (valid) {
-            _vaultUnlocked.value = true
-        }
-        return valid
-    }
-
-    fun hideAppInVault(packageName: String) {
-        val cfg = currentConfig()
-        val hidden = (cfg.hiddenPackages + packageName).distinct().take(60)
-        val pinned = cfg.pinnedHomePackages.filterNot { it == packageName }
-        val dock = cfg.dockPackages.filterNot { it == packageName }
-        val recents = cfg.recentPackages.filterNot { it == packageName }
-        commitConfigUpdate(
-            mapOf(
-                "hiddenPackages" to hidden,
-                "pinnedHomePackages" to pinned,
-                "dockPackages" to dock,
-                "recentPackages" to recents
-            ),
-            successToast = "Đã ẩn ứng dụng vào Két riêng tư"
-        )
-    }
-
-    fun unhideAppFromVault(packageName: String) {
-        val hidden = currentConfig().hiddenPackages.filterNot { it == packageName }
-        commitConfigUpdate(mapOf("hiddenPackages" to hidden), "Đã bỏ ẩn ứng dụng")
-    }
-
-    // ---- Quick Notes Widget ----
-    fun addQuickNote(content: String, accentTag: NoteAccentTag) {
-        if (content.isBlank()) return
         viewModelScope.launch {
-            firestoreRepository.addQuickNote(content, accentTag)
-                .onFailure { showSnackbar("Chưa thể thêm ghi chú") }
+            if (_isSignedIn.value) {
+                firestoreRepository?.createFolder(folderName, NoteAccentTag.SORA, packages)
+            }
         }
+        showBanner("Đã gộp ${sourceApp?.label ?: "ứng dụng"} vào thư mục $folderName")
     }
 
-    fun toggleQuickNote(noteId: String, completed: Boolean) {
+    fun addAppToFolder(folder: AppFolder, packageName: String) {
+        val updatedPkgs = (folder.packages + packageName).distinct().take(24)
+        val remainingPinned = _config.value.pinnedHomePackages.filterNot { it == packageName }
+        mutateConfig(mapOf("pinnedHomePackages" to remainingPinned)) {
+            it.copy(pinnedHomePackages = remainingPinned)
+        }
+        _folders.value = _folders.value.map {
+            if (it.id == folder.id) it.copy(packages = updatedPkgs) else it
+        }
         viewModelScope.launch {
-            firestoreRepository.toggleQuickNote(noteId, completed)
-        }
-    }
-
-    fun deleteQuickNote(noteId: String) {
-        viewModelScope.launch {
-            firestoreRepository.deleteQuickNote(noteId)
-        }
-    }
-
-    // ---- Spotlight & System Actions ----
-    fun searchSpotlight(query: String): List<SpotlightResult> =
-        SpotlightEngine.search(query, visibleApps.value)
-
-    fun launchApp(packageName: String) {
-        val ok = appsRepository.launchApp(packageName)
-        if (!ok) {
-            showSnackbar("Không thể khởi chạy ứng dụng này")
-            return
-        }
-        val cfg = currentConfig()
-        if (packageName !in cfg.hiddenPackages && cfg.recentPackages.firstOrNull() != packageName) {
-            val updatedRecents = (listOf(packageName) + cfg.recentPackages.filterNot { it == packageName }).take(8)
-            viewModelScope.launch {
-                firestoreRepository.updateConfig(mapOf("recentPackages" to updatedRecents))
+            if (_isSignedIn.value && !folder.id.startsWith("local_")) {
+                firestoreRepository?.updateFolder(folder.id, folder.name, folder.resolvedAccent(), updatedPkgs)
             }
         }
     }
 
-    fun uninstallApp(packageName: String) = appsRepository.uninstallApp(packageName)
+    fun removeAppFromFolder(folder: AppFolder, packageName: String) {
+        val updatedPkgs = folder.packages.filterNot { it == packageName }
+        if (updatedPkgs.isEmpty()) {
+            deleteFolder(folder)
+        } else {
+            _folders.value = _folders.value.map {
+                if (it.id == folder.id) it.copy(packages = updatedPkgs) else it
+            }
+            viewModelScope.launch {
+                if (_isSignedIn.value && !folder.id.startsWith("local_")) {
+                    firestoreRepository?.updateFolder(folder.id, folder.name, folder.resolvedAccent(), updatedPkgs)
+                }
+            }
+        }
+        pinToHome(packageName)
+    }
+
+    fun renameFolder(folder: AppFolder, newName: String) {
+        val clean = newName.trim().take(28)
+        if (clean.isEmpty()) return
+        _folders.value = _folders.value.map {
+            if (it.id == folder.id) it.copy(name = clean) else it
+        }
+        viewModelScope.launch {
+            if (_isSignedIn.value && !folder.id.startsWith("local_")) {
+                firestoreRepository?.updateFolder(folder.id, clean, folder.resolvedAccent(), folder.packages)
+            }
+        }
+    }
+
+    fun deleteFolder(folder: AppFolder) {
+        _folders.value = _folders.value.filterNot { it.id == folder.id }
+        viewModelScope.launch {
+            if (_isSignedIn.value && !folder.id.startsWith("local_")) {
+                firestoreRepository?.deleteFolder(folder.id)
+            }
+        }
+    }
+
+    // ---- Hidden Apps & Vault PIN ----
+
+    fun toggleHiddenApp(packageName: String) {
+        val current = _config.value.hiddenPackages
+        val isHiding = packageName !in current
+        val nextHidden = if (isHiding) (current + packageName).distinct() else current.filterNot { it == packageName }
+        val nextPinned = if (isHiding) _config.value.pinnedHomePackages.filterNot { it == packageName } else _config.value.pinnedHomePackages
+        val nextDock = if (isHiding) _config.value.dockPackages.filterNot { it == packageName } else _config.value.dockPackages
+
+        mutateConfig(
+            mapOf(
+                "hiddenPackages" to nextHidden,
+                "pinnedHomePackages" to nextPinned,
+                "dockPackages" to nextDock
+            )
+        ) {
+            it.copy(
+                hiddenPackages = nextHidden,
+                pinnedHomePackages = nextPinned,
+                dockPackages = nextDock
+            )
+        }
+        showBanner(if (isHiding) "Đã ẩn ứng dụng" else "Đã hiện lại ứng dụng")
+    }
+
+    fun setVaultPin(pin: String) {
+        if (pin.length < 4) return
+        val salt = VaultSecurity.generateSalt()
+        val hash = VaultSecurity.hashPin(pin, salt)
+        mutateConfig(mapOf("vaultPinHash" to hash, "vaultSalt" to salt)) {
+            it.copy(vaultPinHash = hash, vaultSalt = salt)
+        }
+        showBanner("Đã thiết lập mã PIN ẩn ứng dụng")
+    }
+
+    fun verifyVaultPin(pin: String): Boolean {
+        val cfg = _config.value
+        if (!cfg.hasVaultPin()) return true
+        return VaultSecurity.verifyPin(pin, cfg.vaultSalt, cfg.vaultPinHash)
+    }
+
+    // ---- Quick Notes (Smart Shelf) ----
+
+    fun addQuickNote(content: String, accentTag: NoteAccentTag = NoteAccentTag.SORA) {
+        val clean = content.trim().take(160)
+        if (clean.isEmpty()) return
+        val temp = QuickNote(
+            id = "local_${System.currentTimeMillis()}",
+            content = clean,
+            completed = false,
+            accentTag = accentTag.name
+        )
+        _quickNotes.value = listOf(temp) + _quickNotes.value
+        viewModelScope.launch {
+            if (_isSignedIn.value) {
+                firestoreRepository?.addQuickNote(clean, accentTag)
+            }
+        }
+    }
+
+    fun toggleQuickNote(note: QuickNote) {
+        val nextDone = !note.completed
+        _quickNotes.value = _quickNotes.value.map {
+            if (it.id == note.id) it.copy(completed = nextDone) else it
+        }
+        viewModelScope.launch {
+            if (_isSignedIn.value && !note.id.startsWith("local_")) {
+                firestoreRepository?.toggleQuickNote(note.id, nextDone)
+            }
+        }
+    }
+
+    fun deleteQuickNote(note: QuickNote) {
+        _quickNotes.value = _quickNotes.value.filterNot { it.id == note.id }
+        viewModelScope.launch {
+            if (_isSignedIn.value && !note.id.startsWith("local_")) {
+                firestoreRepository?.deleteQuickNote(note.id)
+            }
+        }
+    }
+
+    // ---- Local Device Preferences (Layout, Icon Pack, Monochrome, Widgets) ----
+
+    fun setHomeLayoutMode(mode: HomeLayoutMode) {
+        viewModelScope.launch { localPrefs.setHomeLayoutMode(mode) }
+    }
+
+    fun setSelectedIconPack(packageName: String) {
+        viewModelScope.launch {
+            localPrefs.setSelectedIconPack(packageName)
+            iconPackManager.clearCache()
+            val apps = _installedApps.value
+            if (apps.isNotEmpty()) triggerIconPrewarm(apps)
+        }
+        showBanner(if (packageName.isBlank()) "Đã quay về biểu tượng gốc" else "Đã áp dụng gói Icon Pack")
+    }
+
+    fun setMonochromeIcons(enabled: Boolean) {
+        viewModelScope.launch { localPrefs.setMonochromeIcons(enabled) }
+    }
+
+    fun refreshIconPacks() {
+        viewModelScope.launch { _iconPacks.value = iconPackManager.discoverIconPacks() }
+    }
+
+    fun addHostedWidget(widgetId: Int) {
+        viewModelScope.launch { localPrefs.addHostedWidget(widgetId, WidgetSizeTier.MEDIUM) }
+        showBanner("Đã thêm Widget vào Kệ thông minh")
+    }
+
+    fun cycleHostedWidgetSize(spec: HostedWidgetSpec) {
+        viewModelScope.launch { localPrefs.updateHostedWidgetTier(spec.widgetId, spec.sizeTier.next()) }
+    }
+
+    fun removeHostedWidget(widgetId: Int) {
+        widgetController.deleteWidgetId(widgetId)
+        viewModelScope.launch { localPrefs.removeHostedWidgetId(widgetId) }
+    }
+
+    // ---- Game Space Pro ----
+
+    fun togglePinnedGame(packageName: String) {
+        val current = _config.value.gamePackages
+        val next = if (packageName in current) current.filterNot { it == packageName } else (current + packageName).distinct()
+        mutateConfig(mapOf("gamePackages" to next)) { it.copy(gamePackages = next) }
+    }
+
+    fun setGlobalGameProfile(profile: GameProfile) {
+        mutateConfig(mapOf("gameProfile" to profile.name)) { it.copy(gameProfile = profile.name) }
+    }
+
+    fun setGameSpecificProfile(packageName: String, profile: GameProfile) {
+        viewModelScope.launch { localPrefs.setGameSpecificProfile(packageName, profile) }
+    }
+
+    fun setAutoDndOnGame(enabled: Boolean) {
+        viewModelScope.launch { localPrefs.setAutoDndOnGame(enabled) }
+    }
+
+    fun measureNetworkPing() {
+        viewModelScope.launch {
+            telemetryProvider.measureNetworkPingMs()
+            _telemetry.value = telemetryProvider.readNow()
+        }
+    }
+
+    fun launchGame(app: InstalledAppInfo) {
+        val profile = perGameProfiles.value[app.packageName] ?: _config.value.resolvedGameProfile()
+        if (autoDndOnGame.value && profile == GameProfile.PRO_GAMER) {
+            tryEnableDndQuietly()
+        }
+        launchApp(app)
+    }
+
+    private fun tryEnableDndQuietly() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (nm != null && nm.isNotificationPolicyAccessGranted) {
+                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                }
+            }
+        }
+    }
+
+    fun openDndAccessSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                appContext.startActivity(intent)
+            }
+        }
+    }
+
+    // ---- Search, Drawer & System Actions ----
+
+    fun updateSpotlightQuery(query: String) {
+        _spotlightQuery.value = query
+    }
+
+    fun updateDrawerSearchQuery(query: String) {
+        _drawerSearchQuery.value = query
+    }
+
+    fun selectDrawerCategory(category: AppCategory) {
+        _selectedDrawerCategory.value = category
+    }
+
+    fun launchApp(app: InstalledAppInfo) {
+        val ok = appsRepository.launchApp(app.packageName, app.activityName)
+        if (ok) {
+            val nextRecent = (listOf(app.packageName) + _config.value.recentPackages)
+                .distinct()
+                .take(10)
+            mutateConfig(mapOf("recentPackages" to nextRecent)) { it.copy(recentPackages = nextRecent) }
+        } else {
+            showBanner("Không thể mở ${app.label}")
+        }
+    }
+
     fun openAppInfo(packageName: String) = appsRepository.openAppInfo(packageName)
-    fun openHomeLauncherSettings() = appsRepository.openHomeLauncherSettings()
-    fun openClockApp() = appsRepository.openClockApp()
+    fun requestUninstall(packageName: String) = appsRepository.requestUninstall(packageName)
+    fun openDefaultLauncherSettings() = appsRepository.openDefaultLauncherSettings()
+    fun openSystemWallpaperPicker() = appsRepository.openSystemWallpaperPicker()
     fun openWebSearch(query: String) = appsRepository.openWebSearch(query)
-    fun mediaPlayPause() = appsRepository.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-    fun mediaNext() = appsRepository.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
-    fun mediaPrevious() = appsRepository.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+
+    fun showBanner(message: String) {
+        _statusBanner.value = message
+    }
+
+    fun clearBanner() {
+        _statusBanner.value = null
+    }
 }

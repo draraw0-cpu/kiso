@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,15 +12,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -29,28 +33,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,415 +53,315 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.IconPackManager
+import com.example.data.SpotlightEngine
 import com.example.model.AppCategory
+import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
-import com.example.model.LauncherConfig
-import com.example.ui.components.AppIconTile
+import com.example.ui.components.KiraOsAppTile
 import kotlinx.coroutines.launch
 
+private val DrawerCategories = listOf(
+    AppCategory.ALL,
+    AppCategory.GAMES,
+    AppCategory.SOCIAL,
+    AppCategory.ENTERTAINMENT,
+    AppCategory.PRODUCTIVITY,
+    AppCategory.UTILITIES
+)
+
+/**
+ * 120Hz Zero-Flicker OS App Drawer.
+ * - All icons are pre-warmed in IconPackManager's software ARGB_8888 LruCache so Frame 0 renders 100% crisp icons.
+ * - Clean category filter pills + instant diacritic-insensitive search + tactile A-Z fast scrubber.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppDrawerOverlay(
-    config: LauncherConfig,
-    visibleApps: List<InstalledAppInfo>,
-    recentApps: List<InstalledAppInfo>,
+    apps: List<InstalledAppInfo>,
+    searchQuery: String,
+    selectedCategory: AppCategory,
+    gridColumns: Int,
+    iconShape: IconShapeStyle,
+    iconPackManager: IconPackManager,
+    iconPackPkg: String,
+    monochromeIcons: Boolean,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectCategory: (AppCategory) -> Unit,
+    onLaunchApp: (InstalledAppInfo) -> Unit,
+    onOpenAppMenu: (InstalledAppInfo) -> Unit,
     onDismiss: () -> Unit,
-    onOpenGameSpace: () -> Unit,
-    onOpenVault: () -> Unit,
-    onOpenCustomizer: () -> Unit,
-    onLaunchApp: (String) -> Unit,
-    onPinToHome: (String) -> Unit,
-    onToggleDock: (String) -> Unit,
-    onAddToGameSpace: (String) -> Unit,
-    onHideInVault: (String) -> Unit,
-    onOpenAppInfo: (String) -> Unit,
-    onUninstallApp: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BackHandler(onBack = onDismiss)
-
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(AppCategory.ALL) }
-    var selectedApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
-    var scrubbedLetter by remember { mutableStateOf<Char?>(null) }
-
-    val gridState = rememberLazyGridState()
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val gridState = rememberLazyGridState()
 
-    val categoryCounts = remember(visibleApps) {
-        AppCategory.entries.associateWith { cat ->
-            if (cat == AppCategory.ALL) visibleApps.size
-            else visibleApps.count { it.category == cat }
-        }
-    }
-
-    val filteredApps by remember(visibleApps, searchQuery, selectedCategory) {
-        derivedStateOf {
-            visibleApps.filter { app ->
-                val catOk = selectedCategory == AppCategory.ALL || app.category == selectedCategory
-                val queryOk = searchQuery.isBlank() ||
-                    app.label.contains(searchQuery, ignoreCase = true) ||
-                    app.packageName.contains(searchQuery, ignoreCase = true)
-                catOk && queryOk
+    val filteredApps = remember(apps, searchQuery, selectedCategory) {
+        val byCat = if (selectedCategory == AppCategory.ALL) apps else apps.filter { it.category == selectedCategory }
+        val q = searchQuery.trim()
+        if (q.isEmpty()) byCat
+        else {
+            val normQ = SpotlightEngine.normalizeText(q)
+            byCat.filter {
+                SpotlightEngine.normalizeText(it.label).contains(normQ) ||
+                    it.packageName.contains(normQ, ignoreCase = true)
             }
         }
     }
 
-    val alphabet = remember(filteredApps) {
-        filteredApps.map { it.label.firstOrNull()?.uppercaseChar() ?: '#' }
-            .distinct()
-            .sorted()
-            .take(24)
+    val letterIndexMap = remember(filteredApps) {
+        val map = LinkedHashMap<String, Int>()
+        filteredApps.forEachIndexed { index, app ->
+            val ch = SpotlightEngine.normalizeText(app.label).firstOrNull()?.uppercaseChar()
+            val key = if (ch != null && ch in 'A'..'Z') ch.toString() else "#"
+            map.putIfAbsent(key, index)
+        }
+        map
     }
-
-    val iconShape = remember(config.iconShape) { config.resolvedIconShape() }
+    val letters = remember(letterIndexMap) { letterIndexMap.keys.toList() }
+    var scrubbingLetter by remember { mutableStateOf<String?>(null) }
+    var scrubberHeightPx by remember { mutableFloatStateOf(1f) }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         modifier = modifier
             .fillMaxSize()
             .testTag("app_drawer_overlay")
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-            ) {
-                // Sleek swipe-down grab handle pill
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Drag handle & close cue
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .pointerInput(Unit) {
-                            var dragY = 0f
-                            detectVerticalDragGestures(
-                                onDragStart = { dragY = 0f },
-                                onDragEnd = {
-                                    if (dragY > 80f) onDismiss()
-                                    dragY = 0f
-                                }
-                            ) { _, delta -> dragY += delta }
-                        }
-                        .padding(top = 8.dp, bottom = 2.dp)
+                        .clickable(onClick = onDismiss)
+                        .padding(top = 10.dp, bottom = 6.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 42.dp, height = 4.dp)
+                            .width(40.dp)
+                            .height(4.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
                     )
                 }
 
-                // Header + Search Bar
+                // Clean search bar row
                 Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 18.dp, vertical = 6.dp)
                 ) {
                     OutlinedTextField(
                         value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Tìm trong ${visibleApps.size} ứng dụng…") },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        },
+                        onValueChange = onSearchQueryChange,
+                        placeholder = { Text("Tìm trong ${apps.size} ứng dụng…") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Xóa tìm kiếm")
+                                IconButton(onClick = { onSearchQueryChange("") }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Xóa từ khóa")
                                 }
                             }
                         },
                         singleLine = true,
                         shape = RoundedCornerShape(50),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                            unfocusedBorderColor = Color.Transparent
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("drawer_search_input")
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    IconButton(onClick = onOpenGameSpace, modifier = Modifier.testTag("drawer_gamespace_btn")) {
-                        Icon(Icons.Rounded.SportsEsports, contentDescription = "Không gian Trò chơi", tint = MaterialTheme.colorScheme.tertiary)
-                    }
-                    IconButton(onClick = onOpenVault, modifier = Modifier.testTag("drawer_vault_btn")) {
-                        Icon(Icons.Rounded.Lock, contentDescription = "Mở Két riêng tư", tint = MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(onClick = onOpenCustomizer, modifier = Modifier.testTag("drawer_settings_btn")) {
-                        Icon(Icons.Rounded.Tune, contentDescription = "Cài đặt", tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("drawer_close_btn")) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Đóng ngăn kéo")
-                    }
-                }
 
-                // Compact Recent Apps Strip
-                if (recentApps.isNotEmpty() && searchQuery.isBlank() && selectedCategory == AppCategory.ALL) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    IconButton(
+                        onClick = onDismiss,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 2.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .testTag("drawer_close_btn")
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.History,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Mở gần đây",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(recentApps, key = { "recent_${it.packageName}" }) { app ->
-                                    AppIconTile(
-                                        app = app,
-                                        iconShape = iconShape,
-                                        iconSize = 44.dp,
-                                        showLabel = true,
-                                        onLightWallpaperLabelShadow = false,
-                                        onClick = {
-                                            onLaunchApp(app.packageName)
-                                            onDismiss()
-                                        },
-                                        onLongClick = { selectedApp = app },
-                                        modifier = Modifier.width(64.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Auto-Categorized Material 3 Filter Chips
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(vertical = 6.dp)
-                ) {
-                    items(AppCategory.entries) { category ->
-                        val count = categoryCounts[category] ?: 0
-                        FilterChip(
-                            selected = selectedCategory == category,
-                            onClick = { selectedCategory = category },
-                            label = { Text("${category.displayName} ($count)") },
-                            modifier = Modifier.testTag("drawer_cat_${category.name}")
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Đóng ngăn ứng dụng"
                         )
                     }
                 }
 
-                // App Grid + Interactive Drag-to-Scrub A-Z Index Rail
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                // Compact single-row category pills
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (filteredApps.isEmpty()) {
-                        Box(
+                    items(DrawerCategories, key = { it.name }) { cat ->
+                        val selected = cat == selectedCategory
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            contentAlignment = Alignment.Center
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onSelectCategory(cat) }
+                                .testTag("drawer_cat_${cat.name}")
                         ) {
                             Text(
-                                text = "Không tìm thấy ứng dụng phù hợp",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = cat.displayName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                             )
                         }
-                    } else {
-                        LazyVerticalGrid(
-                            state = gridState,
-                            columns = GridCells.Fixed(config.gridColumns.coerceIn(4, 5)),
-                            contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            items(filteredApps, key = { it.packageName }) { app ->
-                                AppIconTile(
+                    }
+                }
+
+                // Smooth 120Hz App Grid
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(gridColumns.coerceIn(4, 5)),
+                        contentPadding = PaddingValues(start = 14.dp, end = 34.dp, top = 8.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(
+                            items = filteredApps,
+                            key = { it.packageName },
+                            contentType = { "drawer_app" }
+                        ) { app ->
+                            Box(
+                                contentAlignment = Alignment.TopCenter,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .combinedClickable(
+                                        onClick = { onLaunchApp(app) },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onOpenAppMenu(app)
+                                        }
+                                    )
+                                    .testTag("drawer_app_${app.packageName}")
+                            ) {
+                                KiraOsAppTile(
                                     app = app,
+                                    iconPackManager = iconPackManager,
+                                    iconPackPkg = iconPackPkg,
+                                    monochrome = monochromeIcons,
                                     iconShape = iconShape,
                                     iconSize = 52.dp,
                                     showLabel = true,
-                                    onLightWallpaperLabelShadow = false,
-                                    onClick = {
-                                        onLaunchApp(app.packageName)
-                                        onDismiss()
-                                    },
-                                    onLongClick = { selectedApp = app }
+                                    onWallpaper = false
                                 )
                             }
                         }
                     }
 
-                    // Smooth Thumb-Scrub A-Z Index Rail
-                    if (alphabet.size > 3) {
-                        var railHeightPx by remember { mutableIntStateOf(1) }
-                        fun jumpToY(yPx: Float) {
-                            val ratio = (yPx / railHeightPx.toFloat()).coerceIn(0f, 0.999f)
-                            val letterIdx = (ratio * alphabet.size).toInt().coerceIn(0, alphabet.lastIndex)
-                            val letter = alphabet[letterIdx]
-                            if (scrubbedLetter != letter) {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                scrubbedLetter = letter
-                                val appIdx = filteredApps.indexOfFirst {
-                                    (it.label.firstOrNull()?.uppercaseChar() ?: '#') == letter
-                                }
-                                if (appIdx >= 0) {
-                                    scope.launch { gridState.scrollToItem(appIdx) }
-                                }
-                            }
-                        }
-
+                    // Tactile A-Z Fast Scrubber
+                    if (letters.size >= 4) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .padding(end = 6.dp, top = 8.dp, bottom = 16.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f))
-                                .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
-                                .pointerInput(alphabet, filteredApps) {
-                                    detectVerticalDragGestures(
-                                        onDragStart = { offset -> jumpToY(offset.y) },
-                                        onDragEnd = { scrubbedLetter = null },
-                                        onDragCancel = { scrubbedLetter = null }
-                                    ) { change, _ ->
-                                        change.consume()
-                                        jumpToY(change.position.y)
-                                    }
-                                }
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.SpaceEvenly,
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight(0.84f)
+                                .padding(end = 4.dp)
+                                .width(24.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (scrubbingLetter != null) MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
+                                    else Color.Transparent
+                                )
+                                .onSizeChanged { scrubberHeightPx = it.height.toFloat().coerceAtLeast(1f) }
+                                .pointerInput(letters) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = { offset ->
+                                            val idx = ((offset.y / scrubberHeightPx) * letters.size)
+                                                .toInt()
+                                                .coerceIn(0, letters.lastIndex)
+                                            val letter = letters[idx]
+                                            scrubbingLetter = letter
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            letterIndexMap[letter]?.let { targetIdx ->
+                                                scope.launch { gridState.scrollToItem(targetIdx) }
+                                            }
+                                        },
+                                        onVerticalDrag = { change, _ ->
+                                            change.consume()
+                                            val idx = ((change.position.y / scrubberHeightPx) * letters.size)
+                                                .toInt()
+                                                .coerceIn(0, letters.lastIndex)
+                                            val letter = letters[idx]
+                                            if (letter != scrubbingLetter) {
+                                                scrubbingLetter = letter
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                letterIndexMap[letter]?.let { targetIdx ->
+                                                    scope.launch { gridState.scrollToItem(targetIdx) }
+                                                }
+                                            }
+                                        },
+                                        onDragEnd = { scrubbingLetter = null },
+                                        onDragCancel = { scrubbingLetter = null }
+                                    )
+                                }
+                                .testTag("drawer_az_scrubber")
                         ) {
-                            alphabet.forEach { letter ->
-                                val isActive = scrubbedLetter == letter
+                            letters.forEach { letter ->
+                                val active = letter == scrubbingLetter
                                 Text(
-                                    text = letter.toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .clickable {
-                                            val idx = filteredApps.indexOfFirst {
-                                                (it.label.firstOrNull()?.uppercaseChar() ?: '#') == letter
-                                            }
-                                            if (idx >= 0) {
-                                                scope.launch { gridState.scrollToItem(idx) }
-                                            }
-                                        }
-                                        .padding(horizontal = 2.dp)
+                                    text = letter,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = if (active) 11.5.sp else 9.5.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
-                }
-            }
 
-            // Bold Floating Letter Preview Bubble while dragging A-Z rail
-            scrubbedLetter?.let { letter ->
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    tonalElevation = 8.dp,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(84.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Text(
-                            text = letter.toString(),
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
+                    // Floating letter bubble while scrubbing
+                    scrubbingLetter?.let { active ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            tonalElevation = 6.dp,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(68.dp)
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), CircleShape)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = active,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
-    }
-
-    selectedApp?.let { app ->
-        AlertDialog(
-            onDismissRequest = { selectedApp = null },
-            title = { Text(app.label) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    DrawerActionItem(Icons.Rounded.Home, "Ghim ra màn hình chính") {
-                        onPinToHome(app.packageName)
-                        selectedApp = null
-                    }
-                    DrawerActionItem(
-                        Icons.Rounded.PushPin,
-                        if (app.packageName in config.dockPackages) "Gỡ khỏi thanh Dock" else "Thêm vào thanh Dock nổi"
-                    ) {
-                        onToggleDock(app.packageName)
-                        selectedApp = null
-                    }
-                    DrawerActionItem(Icons.Rounded.SportsEsports, "Thêm vào Không gian Trò chơi") {
-                        onAddToGameSpace(app.packageName)
-                        selectedApp = null
-                    }
-                    DrawerActionItem(Icons.Rounded.Lock, "Ẩn vào Két riêng tư") {
-                        onHideInVault(app.packageName)
-                        selectedApp = null
-                    }
-                    DrawerActionItem(Icons.Rounded.Info, "Thông tin ứng dụng") {
-                        onOpenAppInfo(app.packageName)
-                        selectedApp = null
-                    }
-                    DrawerActionItem(
-                        icon = Icons.Rounded.DeleteForever,
-                        label = "Gỡ cài đặt ứng dụng",
-                        tint = MaterialTheme.colorScheme.error
-                    ) {
-                        onUninstallApp(app.packageName)
-                        selectedApp = null
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { selectedApp = null }) { Text("Đóng") }
-            }
-        )
-    }
-}
-
-@Composable
-private fun DrawerActionItem(
-    icon: ImageVector,
-    label: String,
-    tint: Color = MaterialTheme.colorScheme.primary,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }

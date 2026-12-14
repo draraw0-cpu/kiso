@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,199 +16,395 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.HostedWidgetSpec
 import com.example.data.KiraAppWidgetController
 import com.example.model.DeviceTelemetry
-import com.example.model.InstalledAppInfo
-import com.example.model.LauncherConfig
 import com.example.model.NoteAccentTag
 import com.example.model.QuickNote
-import com.example.ui.components.AnimeMusicWidget
-import com.example.ui.components.AppIconTile
-import com.example.ui.components.BatterySystemWidget
-import com.example.ui.components.GameSpaceMiniWidget
 import com.example.ui.components.HostedSystemWidgetCard
-import com.example.ui.components.KiraNotesWidget
 
 /**
- * Page 0 (Swipe Right from Home): Kira Smart Shelf
- * Houses resizable REAL Android AppWidgets + Kira Game Space / Notes / Battery / Music widgets
- * so Hero Home (Page 1) remains ultra-clean and breathable.
+ * Clean Minus-One Smart Shelf (Swipe Right from Page 1).
+ * Hosts real resizable Android AppWidgets (Nhỏ / Vừa / Lớn), synced Quick Notes, and quick OS shortcuts.
  */
 @Composable
 fun KiraSmartShelfPage(
-    config: LauncherConfig,
     telemetry: DeviceTelemetry,
-    gameApps: List<InstalledAppInfo>,
-    recentApps: List<InstalledAppInfo>,
-    quickNotes: List<QuickNote>,
     hostedWidgets: List<HostedWidgetSpec>,
-    appWidgetController: KiraAppWidgetController,
-    glassAlpha: Float,
-    editMode: Boolean,
+    widgetController: KiraAppWidgetController,
+    quickNotes: List<QuickNote>,
     onAddSystemWidget: () -> Unit,
-    onCycleWidgetSize: (Int) -> Unit,
+    onCycleWidgetSize: (HostedWidgetSpec) -> Unit,
     onRemoveSystemWidget: (Int) -> Unit,
+    onAddQuickNote: (String, NoteAccentTag) -> Unit,
+    onToggleQuickNote: (QuickNote) -> Unit,
+    onDeleteQuickNote: (QuickNote) -> Unit,
     onOpenGameSpace: () -> Unit,
-    onOpenPresets: () -> Unit,
-    onOpenCustomizer: () -> Unit,
-    onOpenVault: () -> Unit,
-    onLaunchGame: (String) -> Unit,
-    onLaunchApp: (String) -> Unit,
-    onMediaPrev: () -> Unit,
-    onMediaPlayPause: () -> Unit,
-    onMediaNext: () -> Unit,
-    onAddNote: (String, NoteAccentTag) -> Unit,
-    onToggleNote: (String, Boolean) -> Unit,
-    onDeleteNote: (String) -> Unit
+    onOpenStudio: () -> Unit,
+    onOpenSystemWallpaper: () -> Unit
 ) {
+    var editWidgetsMode by remember { mutableStateOf(false) }
+    var noteDraft by remember { mutableStateOf("") }
+
     LazyColumn(
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier
             .fillMaxSize()
-            .testTag("kira_smart_shelf"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .testTag("kira_smart_shelf_page")
     ) {
-        item("shelf_header") {
+        // Header
+        item(key = "shelf_header") {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
                     Text(
-                        text = "Kệ Tiện Ích Kira",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        text = "Kệ thông minh",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Widget Android thật (Chỉnh cỡ) • Game Space • Ghi chú",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.80f)
+                        text = "${telemetry.dateText} • RAM trống ${telemetry.ramAvailableGb} GB",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.78f)
                     )
                 }
-                FilledTonalButton(
-                    onClick = onAddSystemWidget,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("shelf_add_system_widget_btn")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Widget", style = MaterialTheme.typography.labelMedium)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (hostedWidgets.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (editWidgetsMode) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.36f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(50))
+                                .clickable { editWidgetsMode = !editWidgetsMode }
+                                .testTag("shelf_toggle_edit_widgets")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Sửa cỡ widget",
+                                    tint = if (editWidgetsMode) MaterialTheme.colorScheme.onPrimary else Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (editWidgetsMode) "Xong" else "Sửa",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (editWidgetsMode) MaterialTheme.colorScheme.onPrimary else Color.White
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onAddSystemWidget)
+                            .testTag("shelf_add_widget_btn")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Thêm Widget",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Widget",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // REAL Android System AppWidgets pinned by user with live height resizing
-        items(hostedWidgets, key = { "sys_widget_${it.widgetId}" }) { spec ->
-            HostedSystemWidgetCard(
-                spec = spec,
-                controller = appWidgetController,
-                glassAlpha = glassAlpha,
-                showControls = editMode,
-                onCycleSize = { onCycleWidgetSize(spec.widgetId) },
-                onRemove = { onRemoveSystemWidget(spec.widgetId) }
-            )
-        }
-
-        if ("GAMESPACE" in config.enabledWidgets) {
-            item("shelf_gamespace") {
-                GameSpaceMiniWidget(
-                    games = gameApps,
-                    profile = config.resolvedGameProfile(),
-                    telemetry = telemetry,
-                    glassAlpha = glassAlpha,
-                    onOpenGameSpace = onOpenGameSpace,
-                    onLaunchGame = onLaunchGame
+        // Quick Action Row
+        item(key = "shelf_quick_actions") {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                ShelfQuickTile(
+                    icon = Icons.Rounded.SportsEsports,
+                    label = "Game Pro",
+                    onClick = onOpenGameSpace,
+                    modifier = Modifier.weight(1f)
+                )
+                ShelfQuickTile(
+                    icon = Icons.Rounded.Tune,
+                    label = "Tùy biến",
+                    onClick = onOpenStudio,
+                    modifier = Modifier.weight(1f)
+                )
+                ShelfQuickTile(
+                    icon = Icons.Rounded.Wallpaper,
+                    label = "Hình nền",
+                    onClick = onOpenSystemWallpaper,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        if ("NOTES" in config.enabledWidgets) {
-            item("shelf_notes") {
-                KiraNotesWidget(
-                    notes = quickNotes,
-                    glassAlpha = glassAlpha,
-                    onAddNote = onAddNote,
-                    onToggleNote = onToggleNote,
-                    onDeleteNote = onDeleteNote
-                )
-            }
-        }
-
-        if ("BATTERY" in config.enabledWidgets) {
-            item("shelf_battery") {
-                BatterySystemWidget(
-                    telemetry = telemetry,
-                    glassAlpha = glassAlpha,
-                    onOpenPresets = onOpenPresets,
-                    onOpenCustomizer = onOpenCustomizer,
-                    onOpenVault = onOpenVault
-                )
-            }
-        }
-
-        if ("MUSIC" in config.enabledWidgets) {
-            item("shelf_music") {
-                AnimeMusicWidget(
-                    glassAlpha = glassAlpha,
-                    onPrevious = onMediaPrev,
-                    onPlayPause = onMediaPlayPause,
-                    onNext = onMediaNext
-                )
-            }
-        }
-
-        if (recentApps.isNotEmpty()) {
-            item("shelf_recents") {
+        // Hosted real Android Widgets
+        if (hostedWidgets.isEmpty()) {
+            item(key = "shelf_empty_widgets") {
+                val shape = RoundedCornerShape(24.dp)
                 Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = glassAlpha),
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f), MaterialTheme.shapes.large)
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+                        .clip(shape)
+                        .clickable(onClick = onAddSystemWidget)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = "Mở gần đây",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(18.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Widgets,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Gắn Widget Android thật",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Thêm Thời tiết, Lịch, Nhạc hay Đồng hồ và chỉnh cỡ Nhỏ/Vừa/Lớn",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            items(hostedWidgets, key = { "widget_${it.widgetId}" }) { spec ->
+                HostedSystemWidgetCard(
+                    spec = spec,
+                    controller = widgetController,
+                    showControls = editWidgetsMode,
+                    onCycleSize = { onCycleWidgetSize(spec) },
+                    onRemove = { onRemoveSystemWidget(spec.widgetId) }
+                )
+            }
+        }
+
+        // Cloud Quick Notes Card
+        item(key = "shelf_notes_card") {
+            val shape = RoundedCornerShape(26.dp)
+            Surface(
+                shape = shape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Ghi chú nhanh",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = noteDraft,
+                            onValueChange = { noteDraft = it.take(160) },
+                            placeholder = { Text("Thêm việc cần nhớ…") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(50),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = {
+                                if (noteDraft.isNotBlank()) {
+                                    onAddQuickNote(noteDraft, NoteAccentTag.SORA)
+                                    noteDraft = ""
+                                }
+                            }),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("shelf_note_input")
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(recentApps, key = { "shelf_recent_${it.packageName}" }) { app ->
-                                AppIconTile(
-                                    app = app,
-                                    iconShape = config.resolvedIconShape(),
-                                    iconSize = 46.dp,
-                                    showLabel = true,
-                                    onLightWallpaperLabelShadow = false,
-                                    onClick = { onLaunchApp(app.packageName) },
-                                    onLongClick = {},
-                                    modifier = Modifier.width(66.dp)
-                                )
+                        IconButton(
+                            onClick = {
+                                if (noteDraft.isNotBlank()) {
+                                    onAddQuickNote(noteDraft, NoteAccentTag.SORA)
+                                    noteDraft = ""
+                                }
+                            },
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                                .testTag("shelf_note_add_btn")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = "Lưu ghi chú",
+                                tint = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+
+                    if (quickNotes.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            quickNotes.take(6).forEach { note ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { onToggleQuickNote(note) }
+                                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (note.completed) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = null,
+                                        tint = if (note.completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = note.content,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            textDecoration = if (note.completed) TextDecoration.LineThrough else TextDecoration.None
+                                        ),
+                                        color = if (note.completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { onDeleteQuickNote(note) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            contentDescription = "Xóa ghi chú",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun ShelfQuickTile(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.80f),
+        modifier = modifier
+            .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

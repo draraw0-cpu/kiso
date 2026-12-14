@@ -121,21 +121,11 @@ class KiraAppWidgetController(context: Context) {
     }
 
     private fun Drawable.toThumbBitmap(maxPx: Int): ImageBitmap {
-        if (this is BitmapDrawable && bitmap != null && !bitmap.isRecycled) {
-            val src = bitmap
-            if (src.width <= maxPx && src.height <= maxPx) return src.asImageBitmap()
-            val scale = minOf(maxPx.toFloat() / src.width, maxPx.toFloat() / src.height)
-            return Bitmap.createScaledBitmap(
-                src,
-                (src.width * scale).roundToInt().coerceAtLeast(1),
-                (src.height * scale).roundToInt().coerceAtLeast(1),
-                true
-            ).asImageBitmap()
-        }
         val bmp = Bitmap.createBitmap(maxPx, maxPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        setBounds(0, 0, maxPx, maxPx)
-        draw(canvas)
+        val copy = constantState?.newDrawable()?.mutate() ?: this
+        copy.setBounds(0, 0, maxPx, maxPx)
+        copy.draw(canvas)
         return bmp.asImageBitmap()
     }
 

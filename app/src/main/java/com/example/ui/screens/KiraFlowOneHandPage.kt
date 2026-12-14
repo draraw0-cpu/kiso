@@ -2,9 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,45 +19,48 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.model.AppFolder
+import com.example.data.IconPackManager
+import com.example.data.SpotlightEngine
 import com.example.model.DeviceTelemetry
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
-import com.example.ui.components.KiraAppIconImage
-import com.example.ui.theme.shapeForIconStyle
+import com.example.ui.components.KiraAppIconGraphic
+
+private val FlowAlphabet = listOf(
+    "★", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L",
+    "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"
+)
 
 /**
- * Niagara-inspired One-Handed Ergonomic Mode ("Kira Flow"):
- * Clean favorite list on the left + tactile drag-to-scrub A-Z wave rail on the right edge!
+ * Niagara-Inspired 1-Hand Flow Home Page.
+ * Keeps favorite apps right in the natural thumb arc, while gliding along the right-edge A-Z wave
+ * filters all installed apps with instant haptic ticks and zero stutter.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -66,243 +68,186 @@ fun KiraFlowOneHandPage(
     telemetry: DeviceTelemetry,
     favoriteApps: List<InstalledAppInfo>,
     allVisibleApps: List<InstalledAppInfo>,
-    folders: List<AppFolder>,
+    iconPackManager: IconPackManager,
+    iconPackPkg: String,
+    monochromeIcons: Boolean,
     iconShape: IconShapeStyle,
-    onClockClick: () -> Unit,
-    onLaunchApp: (String) -> Unit,
-    onLongPressApp: (InstalledAppInfo) -> Unit,
-    onOpenFolder: (AppFolder) -> Unit,
-    onOpenSpotlight: () -> Unit,
-    onToggleEditMode: () -> Unit,
-    onDoubleTap: () -> Unit
+    onLaunchApp: (InstalledAppInfo) -> Unit,
+    onOpenAppMenu: (InstalledAppInfo) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    var activeLetter by remember { mutableStateOf<Char?>(null) }
-    var scrubbingLetter by remember { mutableStateOf<Char?>(null) }
+    var activeLetter by remember { mutableStateOf("★") }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubberHeightPx by remember { mutableStateOf(1f) }
 
-    val alphabet = remember(allVisibleApps) {
-        allVisibleApps.map { it.label.firstOrNull()?.uppercaseChar() ?: '#' }.distinct().sorted().take(24)
-    }
     val displayedApps = remember(activeLetter, favoriteApps, allVisibleApps) {
-        if (activeLetter == null) favoriteApps
-        else allVisibleApps.filter { (it.label.firstOrNull()?.uppercaseChar() ?: '#') == activeLetter }
+        if (activeLetter == "★") {
+            favoriteApps.take(8)
+        } else {
+            allVisibleApps.filter { app ->
+                val first = SpotlightEngine.normalizeText(app.label).firstOrNull()?.uppercaseChar()?.toString() ?: ""
+                first == activeLetter
+            }
+        }
     }
-    val shape = remember(iconShape) { shapeForIconStyle(iconShape) }
+
+    val textShadow = Shadow(
+        color = Color.Black.copy(alpha = 0.60f),
+        offset = Offset(0f, 1.5f),
+        blurRadius = 6f
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = { onDoubleTap() },
-                    onLongPress = { onToggleEditMode() }
-                )
-            }
+            .padding(start = 24.dp, end = 6.dp, top = 16.dp)
+            .testTag("kira_flow_one_hand_page")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 22.dp, end = 8.dp)
+                .padding(end = 34.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-            ) {
-                Spacer(modifier = Modifier.height(14.dp))
-                FramelessEditorialClock(
-                    telemetry = telemetry,
-                    onClockClick = onClockClick
+            Text(
+                text = telemetry.timeText,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontSize = 56.sp,
+                    fontWeight = FontWeight.Light,
+                    shadow = textShadow
+                ),
+                color = Color.White
+            )
+            Text(
+                text = "${telemetry.dateText}  •  ${telemetry.batteryPercent}%",
+                style = MaterialTheme.typography.titleSmall.copy(shadow = textShadow),
+                color = Color.White.copy(alpha = 0.85f)
+            )
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            if (activeLetter != "★") {
+                Text(
+                    text = "Chữ $activeLetter",
+                    style = MaterialTheme.typography.labelLarge.copy(shadow = textShadow),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.padding(bottom = 8.dp)
                 )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                if (activeLetter != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary
-                        ) {
-                            Text(
-                                text = activeLetter.toString(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                            )
-                        }
-                        TextButton(onClick = { activeLetter = null }) {
-                            Text("Về Yêu thích", color = Color.White)
-                        }
-                    }
-                } else if (folders.isNotEmpty()) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 10.dp)
-                    ) {
-                        items(folders, key = { it.id }) { folder ->
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color(0xAA141624),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { onOpenFolder(folder) }
-                            ) {
-                                Text(
-                                    text = "${folder.name} (${folder.packages.size})",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(displayedApps, key = { it.packageName }) { app ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0x550D101B))
-                                .combinedClickable(
-                                    onClick = { onLaunchApp(app.packageName) },
-                                    onLongClick = { onLongPressApp(app) }
-                                )
-                                .padding(horizontal = 12.dp, vertical = 9.dp)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(shape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            ) {
-                                KiraAppIconImage(
-                                    app = app,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Text(
-                                text = app.label,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    item("flow_spotlight_pill") {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color(0x99121524),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable(onClick = onOpenSpotlight)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Tìm kiếm tất cả ứng dụng…", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                            }
-                        }
-                    }
-                }
             }
 
-            // Right-edge 1-Hand Drag-to-Scrub A-Z Wave Rail
-            if (alphabet.isNotEmpty()) {
-                var railHeightPx by remember { mutableIntStateOf(1) }
-                fun scrubAt(yPx: Float) {
-                    val ratio = (yPx / railHeightPx.toFloat()).coerceIn(0f, 0.999f)
-                    val idx = (ratio * alphabet.size).toInt().coerceIn(0, alphabet.lastIndex)
-                    val ch = alphabet[idx]
-                    if (activeLetter != ch) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        activeLetter = ch
-                        scrubbingLetter = ch
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .padding(vertical = 24.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0x6E0E101A))
-                        .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
-                        .pointerInput(alphabet) {
-                            detectVerticalDragGestures(
-                                onDragStart = { offset -> scrubAt(offset.y) },
-                                onDragEnd = { scrubbingLetter = null },
-                                onDragCancel = { scrubbingLetter = null }
-                            ) { change, _ ->
-                                change.consume()
-                                scrubAt(change.position.y)
-                            }
-                        }
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.SpaceEvenly,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "★",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (activeLetter == null) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f),
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                items(displayedApps, key = { it.packageName }) { app ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .clickable { activeLetter = null }
-                            .padding(2.dp)
-                    )
-                    alphabet.forEach { letter ->
-                        val isSelected = activeLetter == letter
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .combinedClickable(
+                                onClick = { onLaunchApp(app) },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onOpenAppMenu(app)
+                                }
+                            )
+                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                    ) {
+                        KiraAppIconGraphic(
+                            app = app,
+                            iconPackManager = iconPackManager,
+                            iconPackPkg = iconPackPkg,
+                            monochrome = monochromeIcons,
+                            iconShape = iconShape,
+                            size = 44.dp
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
                         Text(
-                            text = letter.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.80f),
-                            modifier = Modifier
-                                .clickable { activeLetter = if (isSelected) null else letter }
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                            text = app.label,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Medium,
+                                shadow = textShadow
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
 
-        // Tactile Letter Preview Bubble while dragging wave rail
-        scrubbingLetter?.let { ch ->
+        // Right-edge tactile A-Z wave scrubber
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight(0.82f)
+                .width(28.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (isScrubbing) Color.Black.copy(alpha = 0.36f) else Color.Transparent)
+                .onSizeChanged { scrubberHeightPx = it.height.toFloat().coerceAtLeast(1f) }
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragStart = { offset ->
+                            isScrubbing = true
+                            val idx = ((offset.y / scrubberHeightPx) * FlowAlphabet.size)
+                                .toInt()
+                                .coerceIn(0, FlowAlphabet.lastIndex)
+                            val letter = FlowAlphabet[idx]
+                            if (letter != activeLetter) {
+                                activeLetter = letter
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        },
+                        onVerticalDrag = { change, _ ->
+                            change.consume()
+                            val idx = ((change.position.y / scrubberHeightPx) * FlowAlphabet.size)
+                                .toInt()
+                                .coerceIn(0, FlowAlphabet.lastIndex)
+                            val letter = FlowAlphabet[idx]
+                            if (letter != activeLetter) {
+                                activeLetter = letter
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        },
+                        onDragEnd = { isScrubbing = false },
+                        onDragCancel = { isScrubbing = false }
+                    )
+                }
+                .testTag("flow_az_scrubber")
+        ) {
+            FlowAlphabet.forEach { letter ->
+                val selected = letter == activeLetter
+                Text(
+                    text = letter,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (selected) 12.sp else 9.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        shadow = textShadow
+                    ),
+                    color = if (selected) Color.White else Color.White.copy(alpha = 0.65f)
+                )
+            }
+        }
+
+        // Floating glass letter preview while scrubbing
+        if (isScrubbing) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                tonalElevation = 8.dp,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(76.dp)
+                    .size(72.dp)
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Box(contentAlignment = Alignment.Center) {
                     Text(
-                        text = ch.toString(),
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary
+                        text = activeLetter,
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }

@@ -1,10 +1,10 @@
 package com.example.data
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Resources
+import android.content.res.XmlResourceParser
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
@@ -22,342 +22,377 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.model.InstalledAppInfo
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
-import kotlin.math.roundToInt
+import java.util.concurrent.ConcurrentHashMap
 
 @Immutable
 data class InstalledIconPack(
     val packageName: String,
-    val label: String,
-    val previewIcon: ImageBitmap? = null
+    val label: String
 )
 
 /**
- * Real Android 3rd-party Icon Pack engine (ADW / Nova / Lawnchair appfilter.xml standard)
- * combined with an LruCache-backed progressive 120Hz icon loader and Android 13+
- * Material You Monochrome Themed Icon renderer.
+ * Memory-safe, crash-proof Icon Engine for Kira Launcher 4.0.
+ * - Always renders into dedicated software ARGB_8888 Bitmaps (never exposes Hardware or OS-shared Bitmaps).
+ * - Never calls Kotlin .use{} on XmlResourceParser (safe on all Android API 24-36 devices).
+ * - Supports 2-tier pre-warming (Home/Dock instant pre-warm + background Drawer batch pre-warm)
+ *   so icons render synchronously on Frame 0 with zero gray letter flashing.
  */
 class IconPackManager(context: Context) {
 
     private val appContext = context.applicationContext
     private val pm: PackageManager = appContext.packageManager
 
-    // Memory-bounded LruCache (~20MB max) holding rasterized ImageBitmaps for zero-jank 120Hz grids
-    private val bitmapCache: LruCache<String, ImageBitmap> = run {
-        val maxKb = (Runtime.getRuntime().maxMemory() / 1024L).toInt()
-        val cacheKb = (maxKb / 10).coerceIn(6 * 1024, 24 * 1024)
-        object : LruCache<String, ImageBitmap>(cacheKb) {
-            override fun sizeOf(key: String, value: ImageBitmap): Int {
-                return ((value.width * value.height * 4) / 1024).coerceAtLeast(4)
-            }
+    private val appFilterCache = ConcurrentHashMap<String, Map<String, String>>()
+    private val packResourcesCache = ConcurrentHashMap<String, Resources>()
+
+    // 48MB memory-bounded LRU cache of decoded software ARGB_8888 ImageBitmaps
+    private val maxCacheKb = ((Runtime.getRuntime().maxMemory() / 1024L).toInt() / 6)
+        .coerceIn(16 * 1024, 56 * 1024)
+
+    private val iconCache = object : LruCache<String, ImageBitmap>(maxCacheKb) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int {
+            return ((value.width * value.height * 4) / 1024).coerceAtLeast(4)
         }
     }
 
-    private val packParseMutex = Mutex()
+    private val _cacheVersion = MutableStateFlow(0)
+    val cacheVersion: StateFlow<Int> = _cacheVersion.asStateFlow()
 
-    @Volatile
-    private var loadedPackPackage: String = ""
+    private val iconPx: Int = (60f * appContext.resources.displayMetrics.density)
+        .toInt()
+        .coerceIn(96, 168)
 
-    @Volatile
-    private var loadedPackResources: Resources? = null
+    fun buildKey(
+        packageName: String,
+        iconPackPkg: String,
+        monochrome: Boolean,
+        tintArgb: Int,
+        bgArgb: Int
+    ): String {
+        return if (monochrome) {
+            "$packageName|$iconPackPkg|M|$tintArgb|$bgArgb"
+        } else {
+            "$packageName|$iconPackPkg|C"
+        }
+    }
 
-    @Volatile
-    private var componentToDrawableMap: Map<String, String> = emptyMap()
-
-    @Volatile
-    private var packageFallbackMap: Map<String, String> = emptyMap()
-
-    private val themeActions = listOf(
-        "org.adw.launcher.THEMES",
-        "com.novalauncher.THEME",
-        "com.gau.go.launcherex.theme",
-        "com.anddoes.launcher.THEME",
-        "com.fede.launcher.THEME_ICONPACK"
-    )
+    /**
+     * Synchronous O(1) cache lookup safe to call directly during Composition for Frame-0 rendering.
+     */
+    fun getCachedIcon(
+        packageName: String,
+        iconPackPkg: String,
+        monochrome: Boolean,
+        tintArgb: Int,
+        bgArgb: Int
+    ): ImageBitmap? {
+        val key = buildKey(packageName, iconPackPkg, monochrome, tintArgb, bgArgb)
+        return iconCache.get(key)
+    }
 
     suspend fun discoverIconPacks(): List<InstalledIconPack> = withContext(Dispatchers.IO) {
+        val actions = listOf(
+            "org.adw.launcher.THEMES",
+            "com.novalauncher.THEME",
+            "com.gau.go.launcherex.theme",
+            "com.anddoes.launcher.THEME",
+            "com.fede.launcher.THEME_ICONPACK"
+        )
         val seen = LinkedHashMap<String, InstalledIconPack>()
-        val myPkg = appContext.packageName
-        for (action in themeActions) {
+        for (action in actions) {
             val intent = Intent(action)
-            val infos = runCatching {
+            val resolved = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
+                    pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
                 } else {
                     @Suppress("DEPRECATION")
                     pm.queryIntentActivities(intent, 0)
                 }
             }.getOrDefault(emptyList())
 
-            for (info in infos) {
-                val pkg = info.activityInfo?.packageName ?: continue
-                if (pkg == myPkg || seen.containsKey(pkg)) continue
-                val label = runCatching { info.loadLabel(pm).toString().trim() }
+            for (ri in resolved) {
+                val pkg = ri.activityInfo?.packageName ?: continue
+                if (pkg == appContext.packageName || seen.containsKey(pkg)) continue
+                val label = runCatching { ri.loadLabel(pm).toString().trim() }
                     .getOrDefault(pkg)
-                    .ifEmpty { pkg }
-                val preview = runCatching {
-                    info.loadIcon(pm).toRasterBitmap(96).asImageBitmap()
-                }.getOrNull()
-                seen[pkg] = InstalledIconPack(
-                    packageName = pkg,
-                    label = label,
-                    previewIcon = preview
-                )
+                    .ifBlank { pkg }
+                seen[pkg] = InstalledIconPack(packageName = pkg, label = label)
             }
         }
         seen.values.sortedBy { it.label.lowercase() }
     }
 
-    fun clearCache() {
-        bitmapCache.evictAll()
-    }
-
-    fun evictPackage(packageName: String) {
-        val snapshot = bitmapCache.snapshot().keys.filter { it.startsWith("$packageName|") }
-        snapshot.forEach { bitmapCache.remove(it) }
-    }
-
-    fun cacheKey(
-        packageName: String,
-        iconPackPackage: String,
-        monochromeEnabled: Boolean,
-        bgArgb: Int,
-        fgArgb: Int
-    ): String {
-        return if (monochromeEnabled) {
-            "$packageName|$iconPackPackage|mono|$bgArgb|$fgArgb"
-        } else {
-            "$packageName|$iconPackPackage|std"
+    /**
+     * Tier-1 pre-warm: synchronously decodes Home + Dock priority icons so Frame 1 shows 100% crisp icons.
+     */
+    suspend fun prewarmPriority(
+        apps: List<InstalledAppInfo>,
+        iconPackPkg: String,
+        monochrome: Boolean,
+        tintArgb: Int,
+        bgArgb: Int
+    ) = withContext(Dispatchers.IO) {
+        if (apps.isEmpty()) return@withContext
+        if (iconPackPkg.isNotBlank()) {
+            loadAppFilterMap(iconPackPkg)
+        }
+        var decodedAny = false
+        for (app in apps) {
+            val key = buildKey(app.packageName, iconPackPkg, monochrome, tintArgb, bgArgb)
+            if (iconCache.get(key) == null) {
+                decodeAndCache(app.packageName, app.activityName, iconPackPkg, monochrome, tintArgb, bgArgb, key)
+                decodedAny = true
+            }
+        }
+        if (decodedAny) {
+            _cacheVersion.value = _cacheVersion.value + 1
         }
     }
 
-    fun getCachedIcon(
-        packageName: String,
-        iconPackPackage: String,
-        monochromeEnabled: Boolean,
-        bgArgb: Int,
-        fgArgb: Int
-    ): ImageBitmap? {
-        return bitmapCache.get(cacheKey(packageName, iconPackPackage, monochromeEnabled, bgArgb, fgArgb))
+    /**
+     * Tier-2 pre-warm: quietly decodes remaining Drawer icons in small batches in background
+     * so opening the App Drawer displays 100% crisp icons immediately with zero flicker.
+     */
+    suspend fun prewarmAllInBackground(
+        apps: List<InstalledAppInfo>,
+        iconPackPkg: String,
+        monochrome: Boolean,
+        tintArgb: Int,
+        bgArgb: Int
+    ) = withContext(Dispatchers.IO) {
+        if (apps.isEmpty()) return@withContext
+        if (iconPackPkg.isNotBlank()) {
+            loadAppFilterMap(iconPackPkg)
+        }
+        var batchCount = 0
+        for (app in apps) {
+            val key = buildKey(app.packageName, iconPackPkg, monochrome, tintArgb, bgArgb)
+            if (iconCache.get(key) != null) continue
+            decodeAndCache(app.packageName, app.activityName, iconPackPkg, monochrome, tintArgb, bgArgb, key)
+            batchCount++
+            if (batchCount >= 16) {
+                batchCount = 0
+                _cacheVersion.value = _cacheVersion.value + 1
+                yield()
+            }
+        }
+        if (batchCount > 0) {
+            _cacheVersion.value = _cacheVersion.value + 1
+        }
     }
 
     suspend fun loadIcon(
-        app: InstalledAppInfo,
-        iconPackPackage: String,
-        monochromeEnabled: Boolean,
-        bgArgb: Int,
-        fgArgb: Int,
-        sizePx: Int = 128
+        packageName: String,
+        activityName: String,
+        iconPackPkg: String,
+        monochrome: Boolean,
+        tintArgb: Int,
+        bgArgb: Int
     ): ImageBitmap? {
-        val key = cacheKey(app.packageName, iconPackPackage, monochromeEnabled, bgArgb, fgArgb)
-        bitmapCache.get(key)?.let { return it }
-
+        val key = buildKey(packageName, iconPackPkg, monochrome, tintArgb, bgArgb)
+        iconCache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            bitmapCache.get(key)?.let { return@withContext it }
-
-            if (iconPackPackage.isNotBlank()) {
-                ensureIconPackLoaded(iconPackPackage)
+            val decoded = decodeAndCache(
+                packageName = packageName,
+                activityName = activityName,
+                iconPackPkg = iconPackPkg,
+                monochrome = monochrome,
+                tintArgb = tintArgb,
+                bgArgb = bgArgb,
+                cacheKey = key
+            )
+            if (decoded != null) {
+                _cacheVersion.value = _cacheVersion.value + 1
             }
-
-            val resolved: ImageBitmap? = runCatching {
-                // 1. Try active 3rd-party Icon Pack first (when not overridden by monochrome)
-                val packDrawable = if (iconPackPackage.isNotBlank() && !monochromeEnabled) {
-                    loadDrawableFromPack(app.packageName, app.activityName)
-                } else {
-                    null
-                }
-
-                if (packDrawable != null) {
-                    packDrawable.toRasterBitmap(sizePx).asImageBitmap()
-                } else {
-                    val baseDrawable = loadSystemDrawable(app.packageName, app.activityName)
-                        ?: return@runCatching null
-
-                    if (monochromeEnabled) {
-                        renderMonochromeIcon(baseDrawable, sizePx, bgArgb, fgArgb).asImageBitmap()
-                    } else {
-                        baseDrawable.toRasterBitmap(sizePx).asImageBitmap()
-                    }
-                }
-            }.getOrNull()
-
-            if (resolved != null) {
-                bitmapCache.put(key, resolved)
-            }
-            resolved
+            decoded
         }
     }
 
-    private suspend fun ensureIconPackLoaded(packPkg: String) {
-        if (loadedPackPackage == packPkg && loadedPackResources != null) return
-        packParseMutex.withLock {
-            if (loadedPackPackage == packPkg && loadedPackResources != null) return
-            val resources = runCatching { pm.getResourcesForApplication(packPkg) }.getOrNull()
-            if (resources == null) {
-                loadedPackPackage = ""
-                loadedPackResources = null
-                componentToDrawableMap = emptyMap()
-                packageFallbackMap = emptyMap()
-                return
+    private fun decodeAndCache(
+        packageName: String,
+        activityName: String,
+        iconPackPkg: String,
+        monochrome: Boolean,
+        tintArgb: Int,
+        bgArgb: Int,
+        cacheKey: String
+    ): ImageBitmap? {
+        val packDrawable = if (iconPackPkg.isNotBlank()) {
+            resolveFromIconPack(iconPackPkg, packageName, activityName)
+        } else null
+
+        val rawDrawable = packDrawable ?: runCatching {
+            if (activityName.isNotBlank()) {
+                val cn = android.content.ComponentName(packageName, activityName)
+                pm.getActivityIcon(cn)
+            } else {
+                pm.getApplicationIcon(packageName)
             }
+        }.getOrElse {
+            runCatching { pm.getApplicationIcon(packageName) }.getOrNull()
+        } ?: return null
 
-            val compMap = HashMap<String, String>(512)
-            val pkgMap = HashMap<String, String>(512)
-            parseAppFilterXml(resources, packPkg, compMap, pkgMap)
+        val bmp = runCatching {
+            if (monochrome) {
+                renderMonochromeArgb(rawDrawable, iconPx, tintArgb, bgArgb)
+            } else {
+                renderSafeArgb(rawDrawable, iconPx)
+            }
+        }.getOrNull() ?: return null
 
-            loadedPackPackage = packPkg
-            loadedPackResources = resources
-            componentToDrawableMap = compMap
-            packageFallbackMap = pkgMap
-        }
+        val imageBitmap = bmp.asImageBitmap()
+        iconCache.put(cacheKey, imageBitmap)
+        return imageBitmap
     }
 
-    private fun parseAppFilterXml(
-        res: Resources,
+    /**
+     * Always allocates a fresh software ARGB_8888 bitmap so we NEVER touch HARDWARE bitmaps
+     * or OS-shared recycled bitmaps.
+     */
+    private fun renderSafeArgb(drawable: Drawable, sizePx: Int): Bitmap {
+        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        if (drawable is BitmapDrawable) {
+            val src = drawable.bitmap
+            if (src != null && !src.isRecycled) {
+                val softwareSrc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && src.config == Bitmap.Config.HARDWARE) {
+                    runCatching { src.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+                } else {
+                    src
+                }
+                if (softwareSrc != null) {
+                    val dstRect = android.graphics.Rect(0, 0, sizePx, sizePx)
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                    canvas.drawBitmap(softwareSrc, null, dstRect, paint)
+                    if (softwareSrc !== src) softwareSrc.recycle()
+                    return out
+                }
+            }
+        }
+        val copy = drawable.constantState?.newDrawable()?.mutate() ?: drawable
+        copy.setBounds(0, 0, sizePx, sizePx)
+        copy.draw(canvas)
+        return out
+    }
+
+    private fun renderMonochromeArgb(
+        drawable: Drawable,
+        sizePx: Int,
+        tintArgb: Int,
+        bgArgb: Int
+    ): Bitmap {
+        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(bgArgb)
+
+        // Android 13+ native AdaptiveIconDrawable monochrome layer
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && drawable is AdaptiveIconDrawable) {
+            val mono = drawable.monochrome?.constantState?.newDrawable()?.mutate()
+            if (mono != null) {
+                val inset = (sizePx * 0.14f).toInt()
+                mono.setBounds(inset, inset, sizePx - inset, sizePx - inset)
+                mono.colorFilter = PorterDuffColorFilter(tintArgb, PorterDuff.Mode.SRC_IN)
+                mono.draw(canvas)
+                return out
+            }
+        }
+
+        // Clean monochrome fallback for standard icons
+        val pad = (sizePx * 0.16f).toInt()
+        val innerSize = (sizePx - pad * 2).coerceAtLeast(16)
+        val base = renderSafeArgb(drawable, innerSize)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            val desat = ColorMatrix().apply { setSaturation(0f) }
+            colorFilter = ColorMatrixColorFilter(desat)
+            alpha = 235
+        }
+        canvas.drawBitmap(base, pad.toFloat(), pad.toFloat(), paint)
+        // Subtle tint wash so icons harmonize smoothly with Material You palette
+        val washPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = tintArgb
+            alpha = 46
+        }
+        canvas.drawRect(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), washPaint)
+        base.recycle()
+        return out
+    }
+
+    private fun resolveFromIconPack(
         packPkg: String,
-        compMap: MutableMap<String, String>,
-        pkgMap: MutableMap<String, String>
-    ) {
-        fun consumeParser(parser: XmlPullParser) {
-            var eventType = parser.eventType
-            while (eventType != XmlPullParser.END_DOCUMENT) {
-                if (eventType == XmlPullParser.START_TAG && parser.name == "item") {
-                    val component = parser.getAttributeValue(null, "component")
-                    val drawable = parser.getAttributeValue(null, "drawable")
-                    if (!component.isNullOrBlank() && !drawable.isNullOrBlank()) {
-                        val start = component.indexOf('{')
-                        val end = component.indexOf('}')
-                        if (start != -1 && end > start + 1) {
-                            val inside = component.substring(start + 1, end)
-                            compMap[inside] = drawable
-                            val slash = inside.indexOf('/')
-                            if (slash > 0) {
-                                val pkg = inside.substring(0, slash)
-                                pkgMap.putIfAbsent(pkg, drawable)
-                            }
-                        }
-                    }
-                }
-                eventType = parser.next()
-            }
-        }
+        targetPkg: String,
+        targetActivity: String
+    ): Drawable? {
+        val map = loadAppFilterMap(packPkg)
+        if (map.isEmpty()) return null
 
-        // Standard location: res/xml/appfilter.xml
-        val xmlResId = res.getIdentifier("appfilter", "xml", packPkg)
-        if (xmlResId != 0) {
-            runCatching {
-                res.getXml(xmlResId).use { parser -> consumeParser(parser) }
-            }
-        }
+        val componentKey = if (targetActivity.isNotBlank()) {
+            "ComponentInfo{$targetPkg/$targetActivity}"
+        } else ""
 
-        // Fallback location used by many Play Store icon packs: assets/appfilter.xml
-        if (compMap.isEmpty()) {
-            runCatching {
-                res.assets.open("appfilter.xml").use { inputStream ->
-                    val factory = XmlPullParserFactory.newInstance()
-                    val parser = factory.newPullParser()
-                    parser.setInput(inputStream, "UTF-8")
-                    consumeParser(parser)
-                }
-            }
-        }
-    }
-
-    private fun loadDrawableFromPack(packageName: String, activityName: String): Drawable? {
-        val res = loadedPackResources ?: return null
-        val packPkg = loadedPackPackage
-        if (packPkg.isBlank()) return null
-
-        val drawableName = componentToDrawableMap["$packageName/$activityName"]
-            ?: packageFallbackMap[packageName]
+        val drawableName = (if (componentKey.isNotEmpty()) map[componentKey] else null)
+            ?: map["pkg:$targetPkg"]
             ?: return null
 
+        val res = getPackResources(packPkg) ?: return null
         val resId = res.getIdentifier(drawableName, "drawable", packPkg)
-            .takeIf { it != 0 }
-            ?: res.getIdentifier(drawableName, "mipmap", packPkg)
-                .takeIf { it != 0 }
-            ?: return null
-
+        if (resId == 0) return null
         return runCatching { res.getDrawable(resId, null) }.getOrNull()
     }
 
-    private fun loadSystemDrawable(packageName: String, activityName: String): Drawable? {
-        if (activityName.isNotBlank()) {
-            val comp = ComponentName(packageName, activityName)
-            runCatching { pm.getActivityIcon(comp) }.getOrNull()?.let { return it }
-        }
-        return runCatching { pm.getApplicationIcon(packageName) }.getOrNull()
+    private fun getPackResources(packPkg: String): Resources? {
+        return packResourcesCache[packPkg] ?: runCatching {
+            pm.getResourcesForApplication(packPkg)
+        }.getOrNull()?.also { packResourcesCache[packPkg] = it }
     }
 
-    private fun renderMonochromeIcon(
-        drawable: Drawable,
-        sizePx: Int,
-        bgArgb: Int,
-        fgArgb: Int
-    ): Bitmap {
-        val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(output)
-        canvas.drawColor(bgArgb)
-
-        // Native Android 13+ AdaptiveIconDrawable monochrome layer!
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && drawable is AdaptiveIconDrawable) {
-            val mono = drawable.monochrome?.mutate()
-            if (mono != null) {
-                val inset = (sizePx * 0.06f).roundToInt()
-                mono.colorFilter = PorterDuffColorFilter(fgArgb, PorterDuff.Mode.SRC_IN)
-                mono.setBounds(-inset, -inset, sizePx + inset, sizePx + inset)
-                mono.draw(canvas)
-                return output
+    private fun loadAppFilterMap(packPkg: String): Map<String, String> {
+        appFilterCache[packPkg]?.let { return it }
+        val map = HashMap<String, String>(256)
+        val res = getPackResources(packPkg) ?: return emptyMap()
+        val xmlId = res.getIdentifier("appfilter", "xml", packPkg)
+        if (xmlId != 0) {
+            var parser: XmlResourceParser? = null
+            try {
+                parser = res.getXml(xmlId)
+                parseAppFilter(parser, map)
+            } catch (_: Throwable) {
+                // Ignore malformed icon pack XML safely
+            } finally {
+                runCatching { parser?.close() }
             }
         }
-
-        // Graceful Material You monochrome fallback for apps without a monochrome layer
-        val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && drawable is AdaptiveIconDrawable) {
-            drawable.foreground?.toRasterBitmap(sizePx) ?: drawable.toRasterBitmap(sizePx)
-        } else {
-            drawable.toRasterBitmap(sizePx)
-        }
-
-        val pad = (sizePx * 0.14f).roundToInt()
-        val destRect = android.graphics.Rect(pad, pad, sizePx - pad, sizePx - pad)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        val grayMatrix = ColorMatrix().apply { setSaturation(0f) }
-        paint.colorFilter = ColorMatrixColorFilter(grayMatrix)
-        canvas.drawBitmap(source, null, destRect, paint)
-
-        // Apply subtle themed tint over grayscale icon so all icons feel unified
-        val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            colorFilter = PorterDuffColorFilter(fgArgb, PorterDuff.Mode.SRC_ATOP)
-            alpha = 115
-        }
-        canvas.drawBitmap(source, null, destRect, tintPaint)
-        return output
+        appFilterCache[packPkg] = map
+        return map
     }
 
-    private fun Drawable.toRasterBitmap(maxPx: Int): Bitmap {
-        if (this is BitmapDrawable && bitmap != null && !bitmap.isRecycled) {
-            val src = bitmap
-            if (src.width <= maxPx && src.height <= maxPx) {
-                return src
+    private fun parseAppFilter(parser: XmlPullParser, out: MutableMap<String, String>) {
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG && parser.name == "item") {
+                val component = parser.getAttributeValue(null, "component").orEmpty()
+                val drawable = parser.getAttributeValue(null, "drawable").orEmpty()
+                if (component.isNotBlank() && drawable.isNotBlank()) {
+                    out[component] = drawable
+                    val start = component.indexOf('{')
+                    val slash = component.indexOf('/')
+                    if (start >= 0 && slash > start + 1) {
+                        val pkg = component.substring(start + 1, slash)
+                        out.putIfAbsent("pkg:$pkg", drawable)
+                    }
+                }
             }
-            val scale = minOf(maxPx.toFloat() / src.width, maxPx.toFloat() / src.height)
-            val w = (src.width * scale).roundToInt().coerceAtLeast(1)
-            val h = (src.height * scale).roundToInt().coerceAtLeast(1)
-            return Bitmap.createScaledBitmap(src, w, h, true)
+            event = parser.next()
         }
-        val rawW = if (intrinsicWidth > 0) intrinsicWidth else maxPx
-        val rawH = if (intrinsicHeight > 0) intrinsicHeight else maxPx
-        val scale = minOf(1f, minOf(maxPx.toFloat() / rawW, maxPx.toFloat() / rawH))
-        val width = (rawW * scale).roundToInt().coerceIn(1, maxPx)
-        val height = (rawH * scale).roundToInt().coerceIn(1, maxPx)
-        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        setBounds(0, 0, canvas.width, canvas.height)
-        draw(canvas)
-        return bmp
+    }
+
+    fun clearCache() {
+        iconCache.evictAll()
+        _cacheVersion.value = _cacheVersion.value + 1
     }
 }

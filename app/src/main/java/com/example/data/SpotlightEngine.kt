@@ -11,13 +11,11 @@ object SpotlightEngine {
     private val numberFormat = DecimalFormat("#,##0.####")
 
     private val quickCommands = listOf(
-        SpotlightResult.QuickCommand("gamespace", "Mở Không gian Trò chơi", "Tối ưu RAM, theo dõi °C/Hz & thư viện game"),
-        SpotlightResult.QuickCommand("edge_panel", "Mở Bảng công cụ nhanh", "Đèn pin, âm lượng, Wi-Fi, Bluetooth & gần đây"),
-        SpotlightResult.QuickCommand("presets", "Mở Studio Preset 1 Chạm", "Đổi toàn bộ theme, hình nền & widget"),
-        SpotlightResult.QuickCommand("customizer", "Tùy biến Kira Launcher", "Lưới, kiểu icon, cử chỉ & Material You"),
-        SpotlightResult.QuickCommand("vault", "Mở Két Ẩn Ứng Dụng", "Bảo vệ ứng dụng riêng tư bằng mã PIN"),
-        SpotlightResult.QuickCommand("toggle_dark", "Chuyển Sáng / Tối", "Đổi chế độ nền nhanh tức thì"),
-        SpotlightResult.QuickCommand("default_home", "Đặt làm Launcher mặc định", "Mở cài đặt Home Android 14+")
+        SpotlightResult.QuickCommand("gamespace", "Không gian Trò chơi Pro", "Cảm biến nhiệt, RAM, Hz, Ping & thư viện game"),
+        SpotlightResult.QuickCommand("customizer", "Cài đặt & Tùy biến Kira", "Gói Icon Pack, chủ đề, bố cục & ứng dụng ẩn"),
+        SpotlightResult.QuickCommand("wallpaper", "Đổi hình nền hệ thống", "Mở bộ chọn hình nền & hình nền động gốc"),
+        SpotlightResult.QuickCommand("toggle_dark", "Chuyển giao diện Sáng / Tối", "Đổi tức thì giữa nền sáng và OLED tối"),
+        SpotlightResult.QuickCommand("default_home", "Đặt làm Launcher mặc định", "Chọn Kira làm màn hình chính hệ thống")
     )
 
     fun search(
@@ -31,23 +29,21 @@ object SpotlightEngine {
 
         val results = mutableListOf<SpotlightResult>()
 
-        // 1. Live math expression evaluation
         evaluateMathExpression(query)?.let { answer ->
             results.add(SpotlightResult.MathAnswer(query, answer))
         }
 
-        // 2. Unit conversion (e.g. "10 km to mi", "32 c to f", "50 kg to lb")
         evaluateUnitConversion(query)?.let { converted ->
             results.add(SpotlightResult.UnitConversion(query, converted))
         }
 
-        // 3. Fuzzy / diacritic-insensitive app matches
         val normalizedQuery = normalizeText(query)
         val matchedApps = visibleApps
             .mapNotNull { app ->
                 val normLabel = normalizeText(app.label)
                 val normPkg = app.packageName.lowercase()
                 val score = when {
+                    normLabel == normalizedQuery -> 4
                     normLabel.startsWith(normalizedQuery) -> 3
                     normLabel.contains(normalizedQuery) -> 2
                     isSubsequence(normalizedQuery, normLabel) || normPkg.contains(normalizedQuery) -> 1
@@ -61,22 +57,21 @@ object SpotlightEngine {
 
         results.addAll(matchedApps)
 
-        // 4. Matching quick commands
         val matchedCommands = quickCommands.filter {
             normalizeText(it.title).contains(normalizedQuery) ||
                 normalizeText(it.subtitle).contains(normalizedQuery)
         }
         results.addAll(matchedCommands)
 
-        // 5. Web search fallback
         results.add(SpotlightResult.WebSearch(query))
-
         return results
     }
 
-    private fun normalizeText(input: String): String {
+    fun normalizeText(input: String): String {
         val decomposed = Normalizer.normalize(input.lowercase(), Normalizer.Form.NFD)
-        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").replace("đ", "d")
+        return decomposed
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace("đ", "d")
     }
 
     private fun isSubsequence(needle: String, haystack: String): Boolean {
@@ -89,12 +84,40 @@ object SpotlightEngine {
     }
 
     fun evaluateUnitConversion(raw: String): String? {
-        val match = Regex("""^(-?\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(?:to|sang|->|=)\s+([a-zA-Z]+)$""", RegexOption.IGNORE_CASE)
-            .matchEntire(raw.trim()) ?: return null
-        val value = match.groupValues[1].toDoubleOrNull() ?: return null
-        val from = match.groupValues[2].lowercase()
-        val to = match.groupValues[3].lowercase()
-        val converted: Double? = when (from to to) {
+        val trimmed = raw.trim()
+        // Explicit "10 km to mi"
+        val explicit = Regex("""^(-?\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(?:to|sang|->|=)\s+([a-zA-Z]+)$""", RegexOption.IGNORE_CASE)
+            .matchEntire(trimmed)
+        if (explicit != null) {
+            val value = explicit.groupValues[1].toDoubleOrNull() ?: return null
+            val from = explicit.groupValues[2].lowercase()
+            val to = explicit.groupValues[3].lowercase()
+            return convertPair(value, from, to)
+        }
+        // Smart shorthand "12km", "50usd", "32c", "10kg"
+        val shorthand = Regex("""^(-?\d+(?:\.\d+)?)\s*(km|mi|kg|lb|c|f|usd|gb)$""", RegexOption.IGNORE_CASE)
+            .matchEntire(trimmed)
+        if (shorthand != null) {
+            val value = shorthand.groupValues[1].toDoubleOrNull() ?: return null
+            val from = shorthand.groupValues[2].lowercase()
+            val defaultTo = when (from) {
+                "km" -> "mi"
+                "mi" -> "km"
+                "kg" -> "lb"
+                "lb" -> "kg"
+                "c" -> "f"
+                "f" -> "c"
+                "usd" -> "vnd"
+                "gb" -> "mb"
+                else -> return null
+            }
+            return convertPair(value, from, defaultTo)
+        }
+        return null
+    }
+
+    private fun convertPair(value: Double, from: String, to: String): String? {
+        val converted: Double = when (from to to) {
             "km" to "mi" -> value * 0.621371
             "mi" to "km" -> value * 1.60934
             "m" to "ft" -> value * 3.28084
@@ -109,9 +132,9 @@ object SpotlightEngine {
             "mb" to "gb" -> value / 1024.0
             "usd" to "vnd" -> value * 25400.0
             "vnd" to "usd" -> value / 25400.0
-            else -> null
+            else -> return null
         }
-        return converted?.let { "${numberFormat.format(it)} ${to.uppercase()}" }
+        return "${numberFormat.format(converted)} ${to.uppercase()}"
     }
 
     fun evaluateMathExpression(expr: String): String? {
@@ -128,7 +151,6 @@ object SpotlightEngine {
 
     private class MathParser(private val s: String) {
         private var pos = 0
-
         fun isAtEnd(): Boolean = pos >= s.length
 
         fun parseExpression(): Double {

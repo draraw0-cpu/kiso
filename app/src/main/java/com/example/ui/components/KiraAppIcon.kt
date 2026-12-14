@@ -1,0 +1,186 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.IconPackManager
+import com.example.model.IconShapeStyle
+import com.example.model.InstalledAppInfo
+import com.example.ui.theme.shapeForIconStyle
+
+/**
+ * Frame-0 Icon Renderer backed by synchronous O(1) LruCache lookup.
+ * Eliminates blank gray letter flashing and Hardware Bitmap crashes completely.
+ */
+@Composable
+fun KiraAppIconGraphic(
+    app: InstalledAppInfo,
+    iconPackManager: IconPackManager,
+    iconPackPkg: String,
+    monochrome: Boolean,
+    iconShape: IconShapeStyle,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    val tintArgb = MaterialTheme.colorScheme.onPrimaryContainer.toArgb()
+    val bgArgb = MaterialTheme.colorScheme.primaryContainer.toArgb()
+    val shape = remember(iconShape) { shapeForIconStyle(iconShape) }
+
+    // Synchronous O(1) Frame-0 cache hit
+    val cachedNow = iconPackManager.getCachedIcon(
+        packageName = app.packageName,
+        iconPackPkg = iconPackPkg,
+        monochrome = monochrome,
+        tintArgb = tintArgb,
+        bgArgb = bgArgb
+    )
+
+    var asyncBitmap by remember(app.packageName, iconPackPkg, monochrome, tintArgb, bgArgb) {
+        mutableStateOf<ImageBitmap?>(cachedNow)
+    }
+
+    // Observe batch pre-warm bumps only when not yet cached
+    if (cachedNow == null && asyncBitmap == null) {
+        val version by iconPackManager.cacheVersion.collectAsStateWithLifecycle()
+        LaunchedEffect(app.packageName, iconPackPkg, monochrome, tintArgb, bgArgb, version) {
+            asyncBitmap = iconPackManager.loadIcon(
+                packageName = app.packageName,
+                activityName = app.activityName,
+                iconPackPkg = iconPackPkg,
+                monochrome = monochrome,
+                tintArgb = tintArgb,
+                bgArgb = bgArgb
+            )
+        }
+    }
+
+    val bitmap = cachedNow ?: asyncBitmap
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(
+                if (bitmap == null) MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+                else Color.Transparent
+            )
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = app.label,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = app.label.take(1).uppercase(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/**
+ * Clean OS App Icon Tile with optical drop shadow behind label text for crisp legibility
+ * over any bright or dark wallpaper.
+ */
+@Composable
+fun KiraOsAppTile(
+    app: InstalledAppInfo,
+    iconPackManager: IconPackManager,
+    iconPackPkg: String,
+    monochrome: Boolean,
+    iconShape: IconShapeStyle,
+    iconSize: Dp,
+    showLabel: Boolean,
+    onWallpaper: Boolean = true,
+    pressed: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessHigh
+        ),
+        label = "icon_press_scale"
+    )
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .padding(horizontal = 2.dp, vertical = 4.dp)
+    ) {
+        KiraAppIconGraphic(
+            app = app,
+            iconPackManager = iconPackManager,
+            iconPackPkg = iconPackPkg,
+            monochrome = monochrome,
+            iconShape = iconShape,
+            size = iconSize
+        )
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = app.label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    shadow = if (onWallpaper) {
+                        Shadow(
+                            color = Color.Black.copy(alpha = 0.72f),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 5f
+                        )
+                    } else null
+                ),
+                color = if (onWallpaper) Color.White else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}

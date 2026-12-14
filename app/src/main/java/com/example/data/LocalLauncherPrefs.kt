@@ -3,22 +3,30 @@ package com.example.data
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.DarkModeOption
 import com.example.model.GameProfile
+import com.example.model.GestureAction
+import com.example.model.IconShapeStyle
+import com.example.model.LauncherConfig
+import com.example.model.ThemeStyle
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 enum class HomeLayoutMode(val displayName: String, val subtitle: String) {
-    CLASSIC_GRID("Kira Air (Lưới kéo thả)", "Lưới tự do kéo thả icon, gộp thư mục & hình nền gốc 120Hz"),
-    KIRA_FLOW("Kira Flow (Một tay)", "Danh sách ứng dụng yêu thích + thanh cuộn sóng A–Z tầm ngón cái")
+    CLASSIC_GRID("Lưới OS", "Lưới ứng dụng kéo thả tự do, thư mục kính mờ & hình nền gốc"),
+    KIRA_FLOW("Dòng chảy 1 tay", "Danh sách yêu thích gọn tầm ngón cái kèm thanh trượt A–Z")
 }
 
 enum class WidgetSizeTier(val displayName: String, val heightDp: Int) {
-    COMPACT("Nhỏ", 116),
-    MEDIUM("Vừa", 188),
-    LARGE("Lớn", 280);
+    COMPACT("Nhỏ", 120),
+    MEDIUM("Vừa", 196),
+    LARGE("Lớn", 288);
 
     fun next(): WidgetSizeTier = when (this) {
         COMPACT -> MEDIUM
@@ -33,16 +41,39 @@ data class HostedWidgetSpec(
     val sizeTier: WidgetSizeTier = WidgetSizeTier.MEDIUM
 )
 
-private val Context.kiraLocalDataStore by preferencesDataStore(name = "kira_local_prefs")
+private val Context.kiraLocalDataStore by preferencesDataStore(name = "kira_os_v4_prefs")
 
-class LocalLauncherPrefs(private val context: Context) {
+/**
+ * Local-First DataStore cache for instant (<50ms) zero-spinner Home rendering
+ * plus device-specific launcher preferences (widgets, icon pack, layout mode, per-game profiles).
+ */
+class LocalLauncherPrefs(context: Context) {
 
     private val appContext = context.applicationContext
 
     private object Keys {
+        val HAS_CACHED_CONFIG = booleanPreferencesKey("has_cached_config")
+        val THEME_STYLE = stringPreferencesKey("cfg_theme_style")
+        val DARK_MODE = stringPreferencesKey("cfg_dark_mode")
+        val USE_DYNAMIC_COLOR = booleanPreferencesKey("cfg_dynamic_color")
+        val GRID_COLUMNS = intPreferencesKey("cfg_grid_columns")
+        val ICON_SHAPE = stringPreferencesKey("cfg_icon_shape")
+        val ICON_SCALE = doublePreferencesKey("cfg_icon_scale")
+        val SHOW_LABELS = booleanPreferencesKey("cfg_show_labels")
+        val WALLPAPER_ID = stringPreferencesKey("cfg_wallpaper_id")
+        val CUSTOM_WALLPAPER_URI = stringPreferencesKey("cfg_custom_wallpaper_uri")
+        val DOCK_PACKAGES = stringPreferencesKey("cfg_dock_packages")
+        val PINNED_HOME_PACKAGES = stringPreferencesKey("cfg_pinned_home_packages")
+        val HIDDEN_PACKAGES = stringPreferencesKey("cfg_hidden_packages")
+        val GAME_PACKAGES = stringPreferencesKey("cfg_game_packages")
+        val GAME_PROFILE = stringPreferencesKey("cfg_game_profile")
+        val DOUBLE_TAP_ACTION = stringPreferencesKey("cfg_double_tap_action")
+        val VAULT_PIN_HASH = stringPreferencesKey("cfg_vault_pin_hash")
+        val VAULT_SALT = stringPreferencesKey("cfg_vault_salt")
+
+        // Device-local prefs
         val WIDGET_IDS = stringPreferencesKey("hosted_widget_ids")
         val LAYOUT_MODE = stringPreferencesKey("home_layout_mode")
-        val DYNAMIC_ISLAND = booleanPreferencesKey("show_dynamic_island")
         val ICON_PACK_PKG = stringPreferencesKey("selected_icon_pack_pkg")
         val MONOCHROME_ICONS = booleanPreferencesKey("monochrome_icons_enabled")
         val PER_GAME_PROFILES = stringPreferencesKey("per_game_profiles")
@@ -56,10 +87,6 @@ class LocalLauncherPrefs(private val context: Context) {
     val homeLayoutMode: Flow<HomeLayoutMode> = appContext.kiraLocalDataStore.data.map { prefs ->
         val raw = prefs[Keys.LAYOUT_MODE]
         HomeLayoutMode.entries.firstOrNull { it.name == raw } ?: HomeLayoutMode.CLASSIC_GRID
-    }
-
-    val showDynamicIsland: Flow<Boolean> = appContext.kiraLocalDataStore.data.map { prefs ->
-        prefs[Keys.DYNAMIC_ISLAND] ?: true
     }
 
     val selectedIconPack: Flow<String> = appContext.kiraLocalDataStore.data.map { prefs ->
@@ -76,6 +103,59 @@ class LocalLauncherPrefs(private val context: Context) {
 
     val autoDndOnGame: Flow<Boolean> = appContext.kiraLocalDataStore.data.map { prefs ->
         prefs[Keys.AUTO_DND_ON_GAME] ?: false
+    }
+
+    suspend fun readCachedConfig(): LauncherConfig? {
+        return runCatching {
+            val prefs = appContext.kiraLocalDataStore.data.first()
+            if (prefs[Keys.HAS_CACHED_CONFIG] != true) return null
+            LauncherConfig(
+                themeStyle = prefs[Keys.THEME_STYLE] ?: ThemeStyle.MATERIAL_YOU.name,
+                darkMode = prefs[Keys.DARK_MODE] ?: DarkModeOption.SYSTEM.name,
+                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: true,
+                gridColumns = (prefs[Keys.GRID_COLUMNS] ?: 4).coerceIn(4, 5),
+                gridRows = 5,
+                iconShape = prefs[Keys.ICON_SHAPE] ?: IconShapeStyle.SQUIRCLE.name,
+                iconScale = (prefs[Keys.ICON_SCALE] ?: 1.0).coerceIn(0.85, 1.2),
+                showLabels = prefs[Keys.SHOW_LABELS] ?: true,
+                wallpaperId = prefs[Keys.WALLPAPER_ID] ?: "system",
+                customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI].orEmpty(),
+                dockPackages = splitList(prefs[Keys.DOCK_PACKAGES]),
+                pinnedHomePackages = splitList(prefs[Keys.PINNED_HOME_PACKAGES]),
+                hiddenPackages = splitList(prefs[Keys.HIDDEN_PACKAGES]),
+                gamePackages = splitList(prefs[Keys.GAME_PACKAGES]),
+                gameProfile = prefs[Keys.GAME_PROFILE] ?: GameProfile.BALANCED.name,
+                doubleTapAction = prefs[Keys.DOUBLE_TAP_ACTION] ?: GestureAction.OPEN_SPOTLIGHT.name,
+                vaultPinHash = prefs[Keys.VAULT_PIN_HASH].orEmpty(),
+                vaultSalt = prefs[Keys.VAULT_SALT].orEmpty(),
+                mascotEnabled = false
+            )
+        }.getOrNull()
+    }
+
+    suspend fun saveCachedConfig(config: LauncherConfig) {
+        runCatching {
+            appContext.kiraLocalDataStore.edit { prefs ->
+                prefs[Keys.HAS_CACHED_CONFIG] = true
+                prefs[Keys.THEME_STYLE] = config.themeStyle
+                prefs[Keys.DARK_MODE] = config.darkMode
+                prefs[Keys.USE_DYNAMIC_COLOR] = config.useDynamicColor
+                prefs[Keys.GRID_COLUMNS] = config.gridColumns.coerceIn(4, 5)
+                prefs[Keys.ICON_SHAPE] = config.iconShape
+                prefs[Keys.ICON_SCALE] = config.iconScale.coerceIn(0.85, 1.2)
+                prefs[Keys.SHOW_LABELS] = config.showLabels
+                prefs[Keys.WALLPAPER_ID] = config.wallpaperId.ifBlank { "system" }
+                prefs[Keys.CUSTOM_WALLPAPER_URI] = config.customWallpaperUri
+                prefs[Keys.DOCK_PACKAGES] = config.dockPackages.take(5).joinToString("|")
+                prefs[Keys.PINNED_HOME_PACKAGES] = config.pinnedHomePackages.take(40).joinToString("|")
+                prefs[Keys.HIDDEN_PACKAGES] = config.hiddenPackages.joinToString("|")
+                prefs[Keys.GAME_PACKAGES] = config.gamePackages.joinToString("|")
+                prefs[Keys.GAME_PROFILE] = config.gameProfile
+                prefs[Keys.DOUBLE_TAP_ACTION] = config.doubleTapAction
+                prefs[Keys.VAULT_PIN_HASH] = config.vaultPinHash
+                prefs[Keys.VAULT_SALT] = config.vaultSalt
+            }
+        }
     }
 
     suspend fun addHostedWidget(widgetId: Int, initialTier: WidgetSizeTier = WidgetSizeTier.MEDIUM) {
@@ -111,12 +191,6 @@ class LocalLauncherPrefs(private val context: Context) {
         }
     }
 
-    suspend fun setShowDynamicIsland(enabled: Boolean) {
-        appContext.kiraLocalDataStore.edit { prefs ->
-            prefs[Keys.DYNAMIC_ISLAND] = enabled
-        }
-    }
-
     suspend fun setSelectedIconPack(packageName: String) {
         appContext.kiraLocalDataStore.edit { prefs ->
             prefs[Keys.ICON_PACK_PKG] = packageName.trim()
@@ -141,6 +215,11 @@ class LocalLauncherPrefs(private val context: Context) {
         appContext.kiraLocalDataStore.edit { prefs ->
             prefs[Keys.AUTO_DND_ON_GAME] = enabled
         }
+    }
+
+    private fun splitList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
 
     private fun parseHostedWidgets(raw: String): List<HostedWidgetSpec> {
