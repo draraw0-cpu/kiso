@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,8 +39,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,8 +62,10 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -97,6 +102,8 @@ import com.example.ui.screens.GameSpaceScreen
 import com.example.ui.screens.HomeWorkspaceScreen
 import com.example.ui.screens.SpotlightOverlay
 import com.example.ui.theme.KiraLauncherTheme
+import com.example.ui.theme.LocalKiraAtelier
+import com.example.ui.theme.effectiveSupportsDarkWallpaperInk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -249,6 +256,8 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
         darkModeOption = config.resolvedDarkMode(),
         useDynamicColor = config.useDynamicColor
     ) {
+        val atelier = LocalKiraAtelier.current
+        val hostView = LocalView.current
         val monoTint = MaterialTheme.colorScheme.onPrimaryContainer.toArgb()
         val monoBg = MaterialTheme.colorScheme.primaryContainer.toArgb()
         LaunchedEffect(monoTint, monoBg) {
@@ -256,6 +265,18 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
         }
 
         if (!isSignedIn) {
+            val authLightBars = effectiveSupportsDarkWallpaperInk(
+                wallpaperId = atelier.defaultWallpaperId,
+                skin = visualSkin,
+                systemContrast = wallpaperContrast
+            )
+            SideEffect {
+                val window = (context as? Activity)?.window ?: return@SideEffect
+                WindowCompat.getInsetsController(window, hostView).apply {
+                    isAppearanceLightStatusBars = authLightBars
+                    isAppearanceLightNavigationBars = atelier.isLightPalette
+                }
+            }
             AuthScreen(
                 isSigningIn = isSigningIn,
                 errorMessage = authError,
@@ -322,14 +343,50 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
             fromRecent.ifEmpty { suggestedApps.take(5) }
         }
 
-        // Zero-Recomposition, Zero-Allocation GPU Sheet Fractions
-        var drawerFraction by remember { mutableStateOf(0f) }
-        var spotlightFraction by remember { mutableStateOf(0f) }
+        // Zero-Recomposition, Zero-Allocation GPU Sheet & Depth Fractions
+        var drawerFraction by remember { mutableFloatStateOf(0f) }
+        var spotlightFraction by remember { mutableFloatStateOf(0f) }
+        var shelfBlurFraction by remember { mutableFloatStateOf(0f) }
         var sheetAnimJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+        val modalDepthFraction by animateFloatAsState(
+            targetValue = if (activeFolderId != null || showPageManager || contextMenuApp != null) 0.90f else 0f,
+            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+            label = "modal_depth_fraction"
+        )
+        val unifiedDepthFraction by remember {
+            derivedStateOf {
+                maxOf(drawerFraction, spotlightFraction, modalDepthFraction, shelfBlurFraction)
+            }
+        }
 
         val showDrawerLayer by remember { derivedStateOf { drawerFraction > 0.002f } }
         val showSpotlightLayer by remember { derivedStateOf { spotlightFraction > 0.002f } }
         val isSpotlightFullyOpen by remember { derivedStateOf { spotlightFraction > 0.85f } }
+
+        // Dynamic Edge-to-Edge Status Bar & Navigation Bar Icon Polarity (Light/Dark Ink Sync)
+        val activeWallpaperId = config.wallpaperId.ifBlank { atelier.defaultWallpaperId }
+        val homeLightBars = effectiveSupportsDarkWallpaperInk(
+            wallpaperId = activeWallpaperId,
+            skin = visualSkin,
+            systemContrast = wallpaperContrast
+        )
+        val effectiveLightStatusBars = when {
+            fullScreen != FullScreenDestination.NONE -> atelier.isLightPalette
+            showDrawerLayer || showSpotlightLayer -> atelier.isLightPalette
+            else -> homeLightBars
+        }
+        SideEffect {
+            val window = (context as? Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, hostView).apply {
+                isAppearanceLightStatusBars = effectiveLightStatusBars
+                isAppearanceLightNavigationBars = if (showDrawerLayer || showSpotlightLayer || fullScreen != FullScreenDestination.NONE) {
+                    atelier.isLightPalette
+                } else {
+                    homeLightBars
+                }
+            }
+        }
 
         val sheetSpring = remember {
             spring<Float>(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
@@ -592,17 +649,14 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     }
                 }
         ) {
-            // Layers 0 + 1 wrapped in GPU-accelerated Android 12+ RenderEffect backdrop blur
+            // Layers 0 + 1 wrapped in continuous GPU-accelerated Android 12+ RenderEffect backdrop blur
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val overlayBlurFraction = when {
-                            activeFolderId != null || showPageManager -> 0.85f
-                            else -> maxOf(drawerFraction, spotlightFraction)
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && overlayBlurFraction > 0.02f) {
-                            val radiusPx = (overlayBlurFraction * 44f).coerceIn(1f, 44f)
+                        val depth = unifiedDepthFraction
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && depth > 0.02f) {
+                            val radiusPx = (depth * 48f).coerceIn(1f, 48f)
                             renderEffect = RenderEffect.createBlurEffect(
                                 radiusPx,
                                 radiusPx,
@@ -613,13 +667,14 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                         }
                     }
             ) {
-                // Layer 0: Real System / Custom / Curated Wallpaper
+                // Layer 0: Depth-Reactive 12-Artwork / Custom / Live System Wallpaper
                 WallpaperBackdrop(
                     wallpaperId = config.wallpaperId,
-                    customWallpaperUri = config.customWallpaperUri
+                    customWallpaperUri = config.customWallpaperUri,
+                    depthFraction = unifiedDepthFraction
                 )
 
-                // Layer 1: Flagship OS 6.0 Free-Cell Home Workspace
+                // Layer 1: Flagship OS 8.0 Free-Cell Home Workspace
                 HomeWorkspaceScreen(
                     config = config,
                     layoutMode = layoutMode,
@@ -646,6 +701,7 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     requestedPageIndex = requestedHomePage,
                     onRequestedPageHandled = { requestedHomePage = null },
                     onCurrentPageChanged = { currentHomePage = it },
+                    onShelfBlurProgressChanged = { shelfBlurFraction = it },
                     onMediaPrev = { viewModel.skipMediaPrevious() },
                     onMediaPlayPause = { viewModel.toggleMediaPlayPause() },
                     onMediaNext = { viewModel.skipMediaNext() },
@@ -694,16 +750,16 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     onRunBriefingCommand = { cmd -> executeLauncherCommand(cmd) },
                     onDraggingChanged = { isDraggingGrid = it },
                     modifier = Modifier.graphicsLayer {
-                        val p = maxOf(drawerFraction, spotlightFraction)
-                        val s = 1f - p * 0.06f
+                        val p = maxOf(drawerFraction, spotlightFraction, modalDepthFraction * 0.65f)
+                        val s = 1f - p * 0.075f
                         scaleX = s
                         scaleY = s
-                        alpha = 1f - p * 0.35f
+                        alpha = 1f - p * 0.32f
                     }
                 )
             }
 
-            // Layer 1.2: OS Long-Press Empty Wallpaper Edit Bar & Built-in Flagship Widget Gallery
+            // Layer 1.2: OS Long-Press Empty Wallpaper Edit Bar, 12-Wallpaper Gallery & Built-in Widget Gallery
             AnimatedVisibility(
                 visible = showHomeEditMode && fullScreen == FullScreenDestination.NONE,
                 enter = fadeIn() + slideInVertically { it / 2 },
@@ -714,8 +770,15 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
             ) {
                 HomeEditOverlay(
                     currentSkin = visualSkin,
+                    currentWallpaperId = config.wallpaperId,
                     glassOpacity = glassOpacity,
                     onSelectSkin = { viewModel.setVisualSkin(it) },
+                    onSelectWallpaper = { viewModel.setWallpaperId(it) },
+                    onPickCustomWallpaper = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
                     onAddBuiltInWidget = { type ->
                         viewModel.addBuiltInWidget(type, preferredPage = currentHomePage.coerceAtLeast(1))
                     },
@@ -749,7 +812,7 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                 )
             }
 
-            // Layer 2: GPU Zero-Recomposition App Drawer Overlay (with Smart Contextual Suggestions)
+            // Layer 2: Translucent GPU 1:1 Pull-to-Dismiss App Drawer Overlay
             if (showDrawerLayer) {
                 AppDrawerOverlay(
                     apps = visibleApps,
@@ -771,18 +834,30 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                         viewModel.requestLaunchApp(app)
                     },
                     onOpenAppMenu = { contextMenuApp = it },
+                    onPullDismissDelta = { dyPx ->
+                        sheetAnimJob?.cancel()
+                        val travelPx = (rootHeightPx * 0.55f).coerceAtLeast(320f)
+                        drawerFraction = (drawerFraction - dyPx / travelPx).coerceIn(0f, 1f)
+                    },
+                    onPullDismissEnd = { velocityY ->
+                        val travelPx = (rootHeightPx * 0.55f).coerceAtLeast(320f)
+                        val shouldClose = velocityY > 550f || drawerFraction < 0.72f
+                        animateDrawerTo(if (shouldClose) 0f else 1f, initialVelocity = -velocityY / travelPx)
+                    },
                     onDismiss = { closeDrawer() },
                     modifier = Modifier
                         .zIndex(10f)
                         .graphicsLayer {
                             val p = drawerFraction
-                            translationY = (1f - p) * size.height
-                            alpha = (p * 1.4f).coerceIn(0f, 1f)
+                            translationY = (1f - p) * size.height * 0.42f
+                            scaleX = 0.96f + p * 0.04f
+                            scaleY = 0.96f + p * 0.04f
+                            alpha = (p * 1.35f).coerceIn(0f, 1f)
                         }
                 )
             }
 
-            // Layer 3: GPU Zero-Recomposition Spotlight + Kira Intelligence AI Overlay
+            // Layer 3: Translucent GPU 1:1 Spotlight + Kira AI Overlay
             if (showSpotlightLayer) {
                 SpotlightOverlay(
                     query = spotlightQuery,
@@ -802,12 +877,24 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     onLaunchApp = { viewModel.requestLaunchApp(it) },
                     onRunCommand = { cmdId -> executeLauncherCommand(cmdId) },
                     onWebSearch = { viewModel.openWebSearch(it) },
+                    onPullDismissDelta = { dyPx ->
+                        sheetAnimJob?.cancel()
+                        val travelPx = (rootHeightPx * 0.45f).coerceAtLeast(280f)
+                        spotlightFraction = (spotlightFraction + dyPx / travelPx).coerceIn(0f, 1f)
+                    },
+                    onPullDismissEnd = { velocityY ->
+                        val travelPx = (rootHeightPx * 0.45f).coerceAtLeast(280f)
+                        val shouldClose = velocityY < -520f || spotlightFraction < 0.72f
+                        animateSpotlightTo(if (shouldClose) 0f else 1f, initialVelocity = velocityY / travelPx)
+                    },
                     onDismiss = { closeSpotlight() },
                     modifier = Modifier
                         .zIndex(12f)
                         .graphicsLayer {
                             val p = spotlightFraction
-                            translationY = -(1f - p) * 140f
+                            translationY = -(1f - p) * 120f
+                            scaleX = 0.97f + p * 0.03f
+                            scaleY = 0.97f + p * 0.03f
                             alpha = p.coerceIn(0f, 1f)
                         }
                 )
@@ -982,9 +1069,10 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     onSetTwoFingerUpAction = { viewModel.setTwoFingerUpAction(it) },
                     onOpenPageManager = { showPageManager = true },
                     onResetHomeLayout = { viewModel.resetDefaultHomeLayout() },
+                    onSelectWallpaper = { viewModel.setWallpaperId(it) },
                     onUseSystemWallpaper = {
                         viewModel.setWallpaperId("system")
-                        viewModel.showBanner("Đã bật Hình nền gốc hệ thống")
+                        viewModel.showBanner("Đã bật hình nền gốc hệ thống")
                     },
                     onOpenSystemWallpaperPicker = { viewModel.openSystemWallpaperPicker() },
                     onPickPhotoWallpaper = {

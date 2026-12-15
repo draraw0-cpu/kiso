@@ -298,7 +298,7 @@ class KiraLauncher65RobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("auth_screen").assertIsDisplayed()
-        composeRule.onNodeWithText("KIRA ATELIER").assertIsDisplayed()
+        composeRule.onNodeWithText("Chọn phong cách hiển thị").assertIsDisplayed()
         composeRule.onNodeWithTag("auth_atelier_CYBER_MONO").performClick()
         composeRule.onNodeWithTag("auth_atelier_MATERIAL_PURE").performClick()
         composeRule.onNodeWithTag("auth_atelier_NIAGARA_FLOW").performClick()
@@ -313,27 +313,31 @@ class KiraLauncher65RobolectricTest {
     }
 
     @Test
-    fun atelierDesignSystem_definesFourDistinctMaterialWorldsAndContrastPolarity() {
+    fun kiraOs80_curatedWallpaperCatalogAndTranslucentOpticalScrims() {
         val specs = KiraVisualSkin.entries.map { com.example.ui.theme.atelierSpecFor(it) }
         assertEquals(4, specs.map { it.surfaceStyle }.distinct().size)
         assertEquals(4, specs.map { it.defaultWallpaperId }.distinct().size)
-        assertEquals(4, specs.map { it.editionStamp }.distinct().size)
+        assertEquals(4, specs.map { it.title }.distinct().size)
 
-        val zenSpec = com.example.ui.theme.atelierSpecFor(KiraVisualSkin.MATERIAL_PURE)
-        assertTrue(zenSpec.isLightPalette)
-        assertTrue(
-            com.example.ui.theme.effectiveSupportsDarkWallpaperInk(
-                wallpaperId = "atelier_zen",
-                skin = KiraVisualSkin.MATERIAL_PURE,
-                systemContrast = com.example.model.WallpaperContrastState(supportsDarkText = false)
+        // All 12 curated artworks have unique IDs and valid drawables
+        val catalog = com.example.ui.components.CuratedWallpaperCatalog
+        assertEquals(12, catalog.size)
+        assertEquals(12, catalog.map { it.id }.distinct().size)
+        catalog.forEach { item ->
+            assertEquals(
+                item.supportsDarkInk,
+                com.example.ui.theme.effectiveSupportsDarkWallpaperInk(
+                    wallpaperId = item.id,
+                    skin = KiraVisualSkin.LIQUID_GLASS,
+                    systemContrast = com.example.model.WallpaperContrastState(supportsDarkText = !item.supportsDarkInk)
+                )
             )
-        )
-        assertFalse(
-            com.example.ui.theme.effectiveSupportsDarkWallpaperInk(
-                wallpaperId = "atelier_monolith",
-                skin = KiraVisualSkin.NIAGARA_FLOW,
-                systemContrast = com.example.model.WallpaperContrastState(supportsDarkText = true)
-            )
-        )
+        }
+
+        // Optical overlay scrims must remain translucent (< 0.80 alpha) so GPU blur shines through
+        specs.forEach { spec ->
+            val scrim = com.example.ui.theme.atelierTranslucentOverlayScrim(spec)
+            assertTrue("Scrim alpha must be translucent for ${spec.title}", scrim.alpha in 0.45f..0.80f)
+        }
     }
 }

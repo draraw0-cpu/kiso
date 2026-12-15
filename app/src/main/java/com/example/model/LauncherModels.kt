@@ -41,18 +41,18 @@ enum class MascotMoodStyle(val displayName: String) {
 }
 
 enum class GestureAction(val displayName: String) {
-    OPEN_DRAWER("Mở ngăn kéo ứng dụng"),
-    OPEN_SPOTLIGHT("Mở tìm kiếm Spotlight"),
-    OPEN_PRESETS("Mở Studio Preset"),
-    OPEN_VAULT("Mở Két riêng tư"),
-    OPEN_GAMESPACE("Mở Không gian Trò chơi"),
-    TOGGLE_MINIMAL("Bật/Tắt chế độ gọn gàng")
+    OPEN_DRAWER("Mở ngăn ứng dụng"),
+    OPEN_SPOTLIGHT("Mở tìm kiếm nhanh"),
+    OPEN_PRESETS("Mở cài đặt màn hình chính"),
+    OPEN_VAULT("Mở không gian riêng tư"),
+    OPEN_GAMESPACE("Mở Không gian trò chơi"),
+    TOGGLE_MINIMAL("Ẩn hoặc hiện tên ứng dụng")
 }
 
 enum class GameProfile(val displayName: String, val badge: String, val description: String) {
-    BALANCED("Cân bằng", "60-90Hz", "Mượt mà, tối ưu nhiệt độ & pin"),
-    PRO_GAMER("Hiệu năng Pro", "Max FPS", "Ẩn Mascot, ưu tiên tập trung & không làm phiền"),
-    BATTERY_SAVER("Tiết kiệm Pin", "Eco", "Giảm hiệu ứng động, kéo dài thời gian chơi")
+    BALANCED("Cân bằng", "Ổn định", "Mượt mà, giữ máy mát và tiết kiệm pin"),
+    PRO_GAMER("Hiệu năng cao", "Tối đa", "Ưu tiên tập trung, bật Không làm phiền khi chơi"),
+    BATTERY_SAVER("Tiết kiệm pin", "Êm nhẹ", "Giảm tiêu thụ nền để kéo dài thời gian chơi")
 }
 
 enum class WidgetType(val id: String, val displayName: String, val description: String) {
@@ -328,24 +328,24 @@ enum class KiraVisualSkin(
     val badge: String
 ) {
     LIQUID_GLASS(
-        displayName = "Editorial Depth",
-        tagline = "Tạp chí nghệ thuật, chữ Serif điêu khắc & kính quang học sáng ấm",
-        badge = "Editorial"
+        displayName = "Kính mờ",
+        tagline = "Kính quang học trong trẻo, chiều sâu ánh sáng tự nhiên",
+        badge = "Kính mờ"
     ),
     CYBER_MONO(
-        displayName = "Tactile Industrial",
-        tagline = "Nhôm anodized lì, đồng hồ kim cơ khí & công tắc vật lý sắc nét",
-        badge = "Industrial"
+        displayName = "Cơ khí",
+        tagline = "Bề mặt titan nhám, đồng hồ kim cơ học & công tắc vật lý",
+        badge = "Cơ khí"
     ),
     MATERIAL_PURE(
-        displayName = "Warm Zen",
-        tagline = "Giấy Washi Kyoto ấm áp, triện đỏ Hanko & khoảng thở thanh tịnh",
-        badge = "Kyoto Zen"
+        displayName = "Giấy ấm",
+        tagline = "Nền sáng dịu mắt, mực trầm tinh gọn & thanh trạng thái sáng",
+        badge = "Giấy ấm"
     ),
     NIAGARA_FLOW(
-        displayName = "Pure Monolith",
-        tagline = "Tối giản Thụy Sĩ một tay, đường kẻ kiến trúc & ánh sáng thuần khiết",
-        badge = "Monolith"
+        displayName = "Thuần khiết",
+        tagline = "Đen sâu OLED, đường nét tối giản & thao tác một tay tức thì",
+        badge = "Một tay"
     )
 }
 
@@ -355,14 +355,14 @@ enum class BuiltInWidgetType(
     val defaultColSpan: Int,
     val defaultRowSpan: Int
 ) {
-    CLOCK_HERO("Đồng hồ Flagship", "Biến hóa kiểu dáng theo từng Skin, kèm ngày và pin", 4, 2),
-    BATTERY_RING("Vòng Pin & Thiết bị", "Biểu đồ vòng Pin, Nhiệt độ °C và RAM thời gian thực", 2, 2),
-    LIVE_MEDIA("Điều khiển Nhạc", "Ảnh bìa và nút Phát/Dừng/Chuyển bài trực tiếp", 4, 1),
-    QUICK_NOTES("Ghi chú Đám mây", "Xem và đánh dấu việc cần làm ngay trên màn hình chính", 4, 2),
-    GAME_STRIP("Khởi chạy Game nhanh", "3 trò chơi gần nhất kèm cảm biến nhiệt độ máy", 4, 1),
-    CALENDAR_COUNTDOWN("Lịch & Đếm ngược", "Lịch tuần hiện tại và đếm ngược ngày sự kiện quan trọng", 4, 2),
-    WORLD_CLOCK_FOCUS("Giờ Thế giới & Thống kê", "Đồng hồ quốc tế thực và top ứng dụng dùng nhiều nhất", 4, 2),
-    QUICK_TOGGLES("Thanh Bật/Tắt nhanh", "Đèn pin thật, Wi-Fi/Internet, Bluetooth và Chế độ tối", 4, 1)
+    CLOCK_HERO("Đồng hồ chính", "Giờ, thứ ngày và pin hòa quyện theo phong cách hiển thị", 4, 2),
+    BATTERY_RING("Pin & Thiết bị", "Theo dõi mức pin, nhiệt độ máy và dung lượng RAM", 2, 2),
+    LIVE_MEDIA("Trình phát nhạc", "Bìa đĩa, thanh tua nhạc và điều khiển bài hát trực tiếp", 4, 1),
+    QUICK_NOTES("Ghi chú nhanh", "Xem và đánh dấu việc cần nhớ đồng bộ đám mây", 4, 2),
+    GAME_STRIP("Trò chơi gần đây", "Vào nhanh 3 trò chơi yêu thích kèm nhiệt độ máy", 4, 1),
+    CALENDAR_COUNTDOWN("Lịch & Đếm ngược", "Lịch tuần hiện tại và đếm ngược sự kiện sắp tới", 4, 2),
+    WORLD_CLOCK_FOCUS("Giờ thế giới", "Theo dõi múi giờ quốc tế và ứng dụng hay dùng", 4, 2),
+    QUICK_TOGGLES("Công tắc nhanh", "Bật tắt đèn pin, Wi-Fi, Bluetooth và chế độ tối", 4, 1)
 }
 
 enum class HomeSlotKind {

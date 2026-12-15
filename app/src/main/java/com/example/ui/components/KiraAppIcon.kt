@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -99,27 +100,23 @@ fun KiraAppIconGraphic(
     val bitmap = cachedNow ?: asyncBitmap
 
     val atelier = com.example.ui.theme.LocalKiraAtelier.current
-    val frameBorderColor = when (atelier.skin) {
-        com.example.model.KiraVisualSkin.CYBER_MONO -> Color.White.copy(alpha = 0.22f)
-        com.example.model.KiraVisualSkin.LIQUID_GLASS -> Color(0xFFFFF8EE).copy(alpha = 0.24f)
-        com.example.model.KiraVisualSkin.MATERIAL_PURE -> Color(0xFF2B241C).copy(alpha = 0.14f)
-        com.example.model.KiraVisualSkin.NIAGARA_FLOW -> Color.Transparent
-    }
 
     Box(modifier = modifier.size(size)) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
+                .shadow(
+                    elevation = 4.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.28f),
+                    spotColor = Color.Black.copy(alpha = 0.28f)
+                )
                 .clip(shape)
                 .background(
                     if (bitmap == null) atelier.surfaceElevated
                     else Color.Transparent
-                )
-                .then(
-                    if (frameBorderColor != Color.Transparent) {
-                        Modifier.border(0.75.dp, frameBorderColor, shape)
-                    } else Modifier
                 )
         ) {
             if (bitmap != null) {

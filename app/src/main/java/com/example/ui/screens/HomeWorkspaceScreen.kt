@@ -127,6 +127,7 @@ fun HomeWorkspaceScreen(
     requestedPageIndex: Int?,
     onRequestedPageHandled: () -> Unit,
     onCurrentPageChanged: (Int) -> Unit,
+    onShelfBlurProgressChanged: (Float) -> Unit = {},
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
@@ -194,7 +195,7 @@ fun HomeWorkspaceScreen(
 
     val columns = config.gridColumns.coerceIn(4, 5)
     val iconShape = config.resolvedIconShape()
-    val iconSize = (54.dp * config.iconScale.toFloat().coerceIn(0.85f, 1.18f))
+    val iconSize = (56.dp * config.iconScale.toFloat().coerceIn(0.86f, 1.16f))
 
     val highestSlotPage = remember(homeGridSlots) {
         homeGridSlots.maxOfOrNull { it.page } ?: 1
@@ -209,9 +210,11 @@ fun HomeWorkspaceScreen(
         onCurrentPageChanged(pagerState.currentPage)
     }
 
-    // Drive real Android system Wallpaper Parallax smoothly on every page swipe frame
+    // Drive real Android system Wallpaper Parallax AND continuous Smart Shelf GPU blur 1:1 with swipe
     LaunchedEffect(pagerState.currentPage, pagerState.currentPageOffsetFraction, totalPages) {
         val continuousPos = pagerState.currentPage.toFloat() + pagerState.currentPageOffsetFraction
+        val shelfProgress = (1f - continuousPos).coerceIn(0f, 1f)
+        onShelfBlurProgressChanged(shelfProgress * 0.56f)
         WallpaperIntelligence.applyWallpaperParallax(
             context = context,
             windowToken = rootView.windowToken,
@@ -285,6 +288,18 @@ fun HomeWorkspaceScreen(
                         } else Modifier
                     )
             ) { page ->
+                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                    .let { kotlin.math.abs(it).coerceIn(0f, 1f) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = 1f - pageOffset * 0.045f
+                            scaleX = s
+                            scaleY = s
+                            alpha = 1f - pageOffset * 0.18f
+                        }
+                ) {
                 when {
                     page == 0 -> {
                         KiraSmartShelfPage(
@@ -415,6 +430,7 @@ fun HomeWorkspaceScreen(
                         }
                     }
                 }
+                }
             }
 
             val atelier = com.example.ui.theme.LocalKiraAtelier.current
@@ -543,7 +559,7 @@ fun HomeWorkspaceScreen(
                                         iconPackPkg = iconPackPkg,
                                         monochrome = monochromeIcons,
                                         iconShape = iconShape,
-                                        size = 46.dp,
+                                        size = 48.dp,
                                         badgeCount = badge,
                                         isLocked = locked
                                     )
@@ -586,7 +602,7 @@ fun HomeWorkspaceScreen(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Tìm ứng dụng hoặc hỏi Kira…",
+                                text = "Tìm nhanh hoặc hỏi Kira",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = atelier.inkMuted,
                                 modifier = Modifier.weight(1f)

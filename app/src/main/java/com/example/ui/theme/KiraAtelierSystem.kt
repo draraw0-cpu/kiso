@@ -70,12 +70,12 @@ data class KiraAtelierSpec(
 
 private val IndustrialAtelierSpec = KiraAtelierSpec(
     skin = KiraVisualSkin.CYBER_MONO,
-    title = "Tactile Industrial",
-    subtitle = "Braun • Teenage Engineering",
-    editionStamp = "IND // 01",
+    title = "Cơ khí",
+    subtitle = "Titan nhám • Đồng hồ kim",
+    editionStamp = "Cơ khí",
     surfaceStyle = AtelierSurfaceStyle.MACHINED_MATTE,
     isLightPalette = false,
-    defaultWallpaperId = "atelier_industrial",
+    defaultWallpaperId = "wp_sunlit_concrete",
     canvasBg = Color(0xFF0E0F11),
     surfacePrimary = Color(0xFF16171A),
     surfaceElevated = Color(0xFF1F2126),
@@ -85,34 +85,34 @@ private val IndustrialAtelierSpec = KiraAtelierSpec(
     inkPrimary = Color(0xFFF3F1EB),
     inkSecondary = Color(0xFFB5B2A8),
     inkMuted = Color(0xFF7B7870),
-    accent = Color(0xFFFF4D1A),          // International Signal Orange
-    accentSecondary = Color(0xFF22C55E), // Hardware LED Emerald
+    accent = Color(0xFFFF4D1A),          // Cam tín hiệu
+    accentSecondary = Color(0xFF22C55E), // Đèn báo xanh lục
     onAccent = Color(0xFFFFFFFF),
     ledActive = Color(0xFFFF4D1A),
     cardRadiusDp = 18,
-    dockRadiusDp = 22,
-    pillRadiusDp = 12
+    dockRadiusDp = 24,
+    pillRadiusDp = 14
 )
 
 private val EditorialAtelierSpec = KiraAtelierSpec(
     skin = KiraVisualSkin.LIQUID_GLASS,
-    title = "Editorial Depth",
-    subtitle = "Magazine • Optical Glass",
-    editionStamp = "EDT // 02",
+    title = "Kính mờ",
+    subtitle = "Kính quang học • Chiều sâu",
+    editionStamp = "Kính mờ",
     surfaceStyle = AtelierSurfaceStyle.LUMINOUS_GLASS,
     isLightPalette = false,
-    defaultWallpaperId = "atelier_editorial",
-    canvasBg = Color(0xFF0C1018),
-    surfacePrimary = Color(0xFF151C2B),
-    surfaceElevated = Color(0xFF1E283D),
-    surfaceRecessed = Color(0xFF0A0E17),
+    defaultWallpaperId = "wp_amber_silk",
+    canvasBg = Color(0xFF0A0E17),
+    surfacePrimary = Color(0xFF141B29),
+    surfaceElevated = Color(0xFF1D263A),
+    surfaceRecessed = Color(0xFF090D15),
     hairline = Color(0xFFF8F4EC).copy(alpha = 0.22f),
     hairlineStrong = Color(0xFFF8F4EC).copy(alpha = 0.40f),
     inkPrimary = Color(0xFFFAF7F2),
     inkSecondary = Color(0xFFD6CEC2),
     inkMuted = Color(0xFF999289),
-    accent = Color(0xFFE6C79C),          // Champagne Gold
-    accentSecondary = Color(0xFF93C5FD), // Twilight Silk Blue
+    accent = Color(0xFFE6C79C),          // Vàng sâm panh ấm
+    accentSecondary = Color(0xFF93C5FD), // Xanh sương đêm
     onAccent = Color(0xFF19140E),
     ledActive = Color(0xFFE6C79C),
     cardRadiusDp = 28,
@@ -122,54 +122,54 @@ private val EditorialAtelierSpec = KiraAtelierSpec(
 
 private val WarmZenAtelierSpec = KiraAtelierSpec(
     skin = KiraVisualSkin.MATERIAL_PURE,
-    title = "Warm Zen",
-    subtitle = "Kyoto Washi • Ceramic",
-    editionStamp = "ZEN // 03",
+    title = "Giấy ấm",
+    subtitle = "Sáng dịu • Mực trầm",
+    editionStamp = "Giấy ấm",
     surfaceStyle = AtelierSurfaceStyle.WARM_WASHI,
     isLightPalette = true,
-    defaultWallpaperId = "atelier_zen",
+    defaultWallpaperId = "wp_warm_dunes",
     canvasBg = Color(0xFFF3EDE1),
     surfacePrimary = Color(0xFFF8F3EA),
     surfaceElevated = Color(0xFFFFFCF7),
     surfaceRecessed = Color(0xFFE7DFD0),
     hairline = Color(0xFF2B241C).copy(alpha = 0.14f),
     hairlineStrong = Color(0xFF2B241C).copy(alpha = 0.26f),
-    inkPrimary = Color(0xFF1F1C18),      // Smoked Hinoki Charcoal
+    inkPrimary = Color(0xFF1F1C18),      // Than trầm
     inkSecondary = Color(0xFF5C5347),
     inkMuted = Color(0xFF8C8275),
-    accent = Color(0xFFC84B31),          // Vermilion Hanko Seal Red
-    accentSecondary = Color(0xFF4A6B53), // Kyoto Moss Sage
+    accent = Color(0xFFC84B31),          // Đỏ son
+    accentSecondary = Color(0xFF4A6B53), // Xanh rêu trầm
     onAccent = Color(0xFFFFFBF7),
     ledActive = Color(0xFFC84B31),
-    cardRadiusDp = 22,
-    dockRadiusDp = 26,
+    cardRadiusDp = 24,
+    dockRadiusDp = 28,
     pillRadiusDp = 50
 )
 
 private val MonolithAtelierSpec = KiraAtelierSpec(
     skin = KiraVisualSkin.NIAGARA_FLOW,
-    title = "Pure Monolith",
-    subtitle = "Swiss Minimal • 1-Hand",
-    editionStamp = "MNL // 04",
+    title = "Thuần khiết",
+    subtitle = "Đen OLED • Một tay",
+    editionStamp = "Một tay",
     surfaceStyle = AtelierSurfaceStyle.RAZOR_MONOLITH,
     isLightPalette = false,
-    defaultWallpaperId = "atelier_monolith",
-    canvasBg = Color(0xFF060708),
-    surfacePrimary = Color(0xFF0D0E11),
-    surfaceElevated = Color(0xFF15171C),
-    surfaceRecessed = Color(0xFF050506),
+    defaultWallpaperId = "wp_night_horizon",
+    canvasBg = Color(0xFF050608),
+    surfacePrimary = Color(0xFF0C0D10),
+    surfaceElevated = Color(0xFF14161B),
+    surfaceRecessed = Color(0xFF040506),
     hairline = Color(0xFFFFFFFF).copy(alpha = 0.14f),
     hairlineStrong = Color(0xFFFFFFFF).copy(alpha = 0.30f),
     inkPrimary = Color(0xFFF7F7F5),
     inkSecondary = Color(0xFFA7ABB2),
     inkMuted = Color(0xFF6B7078),
-    accent = Color(0xFFF5F7FA),          // Pure Architectural Silver-White
-    accentSecondary = Color(0xFF7DD3FC), // Daylight Beam
+    accent = Color(0xFFF5F7FA),          // Bạc sáng
+    accentSecondary = Color(0xFF7DD3FC), // Ánh chân trời
     onAccent = Color(0xFF07080A),
     ledActive = Color(0xFF7DD3FC),
-    cardRadiusDp = 14,
-    dockRadiusDp = 16,
-    pillRadiusDp = 8
+    cardRadiusDp = 16,
+    dockRadiusDp = 20,
+    pillRadiusDp = 12
 )
 
 fun atelierSpecFor(skin: KiraVisualSkin): KiraAtelierSpec = when (skin) {
@@ -182,7 +182,18 @@ fun atelierSpecFor(skin: KiraVisualSkin): KiraAtelierSpec = when (skin) {
 val LocalKiraAtelier = staticCompositionLocalOf { EditorialAtelierSpec }
 
 /**
- * Material 3 ColorSchemes engineered specifically for each Atelier Soul —
+ * Translucent optical scrim for OS overlays (App Drawer, Spotlight, Folder, Page Manager)
+ * so the real Android 12+ GPU RenderEffect backdrop blur shines through cleanly like iOS/HyperOS.
+ */
+fun atelierTranslucentOverlayScrim(spec: KiraAtelierSpec): Color = when (spec.surfaceStyle) {
+    AtelierSurfaceStyle.LUMINOUS_GLASS -> Color(0xFF0B111E).copy(alpha = 0.56f)
+    AtelierSurfaceStyle.MACHINED_MATTE -> Color(0xFF101114).copy(alpha = 0.68f)
+    AtelierSurfaceStyle.WARM_WASHI -> Color(0xFFF5EFE4).copy(alpha = 0.76f)
+    AtelierSurfaceStyle.RAZOR_MONOLITH -> Color(0xFF040507).copy(alpha = 0.72f)
+}
+
+/**
+ * Material 3 ColorSchemes engineered specifically for each Atelier mode —
  * guarantees zero leftover generic purple/pink defaults in dialogs, sliders, sheets, or inputs.
  */
 fun atelierColorSchemeFor(skin: KiraVisualSkin): ColorScheme = when (skin) {
@@ -222,7 +233,7 @@ fun atelierColorSchemeFor(skin: KiraVisualSkin): ColorScheme = when (skin) {
         onSecondaryContainer = Color(0xFFDBEAFE),
         tertiary = Color(0xFFF4D0A4),
         onTertiary = Color(0xFF291D0F),
-        background = Color(0xFF0C1018),
+        background = Color(0xFF0A0E17),
         onBackground = Color(0xFFFAF7F2),
         surface = Color(0xFF111723),
         onSurface = Color(0xFFFAF7F2),
@@ -272,7 +283,7 @@ fun atelierColorSchemeFor(skin: KiraVisualSkin): ColorScheme = when (skin) {
         onSecondaryContainer = Color(0xFFE0F2FE),
         tertiary = Color(0xFFA7ABB2),
         onTertiary = Color(0xFF111316),
-        background = Color(0xFF060708),
+        background = Color(0xFF050608),
         onBackground = Color(0xFFF7F7F5),
         surface = Color(0xFF0B0C0E),
         onSurface = Color(0xFFF7F7F5),
@@ -289,19 +300,26 @@ fun atelierColorSchemeFor(skin: KiraVisualSkin): ColorScheme = when (skin) {
 }
 
 /**
- * Determines crisp bare-wallpaper text polarity across curated artworks, custom photos & system wallpapers.
+ * Determines crisp bare-wallpaper text & system status bar polarity across all 12 curated artworks,
+ * custom photos & native Android system wallpapers.
  */
 fun effectiveSupportsDarkWallpaperInk(
     wallpaperId: String,
     skin: KiraVisualSkin,
     systemContrast: WallpaperContrastState
 ): Boolean = when (wallpaperId) {
-    "atelier_zen" -> true
-    "atelier_industrial" -> true   // Upper 55% of Industrial gallery sculpture is bright studio plaster
-    "atelier_editorial" -> false   // Deep slate-indigo twilight sky
-    "atelier_monolith" -> false    // Matte obsidian monolith
+    "wp_warm_dunes",
+    "wp_sunlit_concrete",
+    "wp_mist_peaks",
+    "atelier_zen",
+    "atelier_industrial",
     "matcha" -> true
-    "sakura", "cyber" -> false
+    "wp_amber_silk",
+    "wp_night_horizon",
+    "atelier_editorial",
+    "atelier_monolith",
+    "sakura",
+    "cyber" -> false
     "system" -> systemContrast.supportsDarkText
     else -> skin == KiraVisualSkin.MATERIAL_PURE
 }

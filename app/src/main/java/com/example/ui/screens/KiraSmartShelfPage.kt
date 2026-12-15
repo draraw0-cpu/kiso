@@ -114,13 +114,13 @@ fun KiraSmartShelfPage(
             ) {
                 Column {
                     Text(
-                        text = "Kệ thông minh",
+                        text = "Hôm nay",
                         style = MaterialTheme.typography.headlineMedium,
                         color = headerInk,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "${telemetry.dateText} • RAM trống ${telemetry.ramAvailableGb} GB",
+                        text = "${telemetry.dateText} · RAM trống ${telemetry.ramAvailableGb} GB",
                         style = MaterialTheme.typography.bodySmall,
                         color = headerInk.copy(alpha = 0.72f)
                     )
@@ -143,7 +143,7 @@ fun KiraSmartShelfPage(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Sửa cỡ widget",
+                                    contentDescription = "Sửa cỡ tiện ích",
                                     tint = if (editWidgetsMode) atelier.onAccent else atelier.inkPrimary,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -159,7 +159,7 @@ fun KiraSmartShelfPage(
 
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        color = atelier.accent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable(onClick = onAddSystemWidget)
@@ -171,16 +171,16 @@ fun KiraSmartShelfPage(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
-                                contentDescription = "Thêm Widget",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                contentDescription = "Thêm tiện ích",
+                                tint = atelier.onAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Widget",
+                                text = "Tiện ích",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = atelier.onAccent
                             )
                         }
                     }
@@ -196,7 +196,7 @@ fun KiraSmartShelfPage(
             ) {
                 ShelfQuickTile(
                     icon = Icons.Rounded.SportsEsports,
-                    label = "Game Pro",
+                    label = "Trò chơi",
                     onClick = onOpenGameSpace,
                     modifier = Modifier.weight(1f)
                 )

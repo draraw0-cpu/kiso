@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -99,6 +100,10 @@ import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
 import com.example.model.KiraVisualSkin
 import com.example.model.LauncherConfig
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.example.ui.components.CuratedWallpaperCatalog
 import com.example.ui.components.KiraAppIconGraphic
 import com.example.ui.components.WallpaperBackdrop
 import com.example.ui.components.liquidGlass
@@ -150,6 +155,7 @@ fun CustomizerScreen(
     onSetTwoFingerUpAction: (GestureAction) -> Unit,
     onOpenPageManager: () -> Unit,
     onResetHomeLayout: () -> Unit,
+    onSelectWallpaper: (String) -> Unit = {},
     onUseSystemWallpaper: () -> Unit,
     onOpenSystemWallpaperPicker: () -> Unit,
     onPickPhotoWallpaper: () -> Unit,
@@ -235,12 +241,12 @@ fun CustomizerScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Cài đặt & Tùy biến",
+                            text = "Cài đặt màn hình chính",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Kira Atelier 7.0 • ${visualSkin.displayName}",
+                            text = "Phong cách ${visualSkin.displayName}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -325,10 +331,10 @@ fun CustomizerScreen(
                 }
             }
 
-            // Section 0: 4 Kira Atelier 7.0 Modes (Complete Design Systems)
+            // Section 0: 4 Core Visual Modes
             item(key = "studio_visual_skins") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StudioSectionLabel("4 CHẾ ĐỘ CHẾ TÁC ATELIER 7.0")
+                    StudioSectionLabel("PHONG CÁCH HIỂN THỊ")
                     val orderedSkins = listOf(
                         KiraVisualSkin.CYBER_MONO,
                         KiraVisualSkin.LIQUID_GLASS,
@@ -739,11 +745,99 @@ fun CustomizerScreen(
 
             // Section 5: Wallpaper & Color
             item(key = "studio_wallpaper") {
+                val atelier = com.example.ui.theme.LocalKiraAtelier.current
                 StudioGroupCard(title = "HÌNH NỀN & MÀU SẮC") {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Bộ sưu tập tuyển chọn",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "${CuratedWallpaperCatalog.size} tác phẩm",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(CuratedWallpaperCatalog, key = { it.id }) { wp ->
+                                val selected = config.wallpaperId == wp.id
+                                Box(
+                                    modifier = Modifier
+                                        .width(86.dp)
+                                        .height(136.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .border(
+                                            width = if (selected) 2.2.dp else 0.75.dp,
+                                            color = if (selected) atelier.accent else atelier.hairline,
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                        .clickable { onSelectWallpaper(wp.id) }
+                                        .testTag("studio_wp_${wp.id}")
+                                ) {
+                                    Image(
+                                        painter = painterResource(wp.drawableRes),
+                                        contentDescription = wp.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    0.55f to Color.Transparent,
+                                                    1.0f to Color.Black.copy(alpha = 0.72f)
+                                                )
+                                            )
+                                    )
+                                    if (selected) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(atelier.accent)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Đang dùng",
+                                                tint = atelier.onAccent,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = wp.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(horizontal = 7.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    StudioDivider()
                     StudioNavRow(
                         icon = Icons.Rounded.Wallpaper,
-                        title = "Dùng Hình nền gốc hệ thống",
-                        subtitle = if (config.wallpaperId == "system") "Đang bật — hỗ trợ hình nền động" else "Chạm để khôi phục hình nền gốc của máy",
+                        title = "Dùng hình nền gốc hệ thống",
+                        subtitle = if (config.wallpaperId == "system") "Đang bật — hỗ trợ hình nền động" else "Khôi phục hình nền gốc của máy",
                         onClick = onUseSystemWallpaper
                     )
                     StudioDivider()

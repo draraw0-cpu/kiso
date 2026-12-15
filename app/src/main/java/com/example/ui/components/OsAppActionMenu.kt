@@ -79,6 +79,8 @@ import com.example.model.AppFolder
 import com.example.model.AppShortcutItem
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
+import com.example.ui.theme.LocalKiraAtelier
+import com.example.ui.theme.atelierTranslucentOverlayScrim
 
 /**
  * Kira OS 6.0 Floating App Action Menu:
@@ -151,11 +153,12 @@ fun OsAppActionMenu(
             mutableStateOf(customization.swipeUpTarget)
         }
 
+        val atelier = LocalKiraAtelier.current
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.48f))
+                .background(atelierTranslucentOverlayScrim(atelier))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -166,13 +169,13 @@ fun OsAppActionMenu(
         ) {
             Surface(
                 shape = cardShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                color = atelier.surfacePrimary.copy(alpha = 0.94f),
                 tonalElevation = 12.dp,
                 modifier = Modifier
                     .widthIn(max = 350.dp)
                     .heightIn(max = 610.dp)
                     .fillMaxWidth()
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), cardShape)
+                    .border(0.9.dp, atelier.hairlineStrong, cardShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

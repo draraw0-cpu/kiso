@@ -51,6 +51,8 @@ import com.example.data.IconPackManager
 import com.example.model.AppFolder
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
+import com.example.ui.theme.LocalKiraAtelier
+import com.example.ui.theme.atelierTranslucentOverlayScrim
 
 /**
  * HyperOS / iOS Pinch-to-Overview Home Page Manager (Kira 5.0).
@@ -89,10 +91,11 @@ fun OsPageManagerOverlay(
     val secondaryCount = maxOf(overflowPages.size, extraHomePages.coerceIn(0, 3))
     val totalPages = 2 + secondaryCount
 
+    val atelier = LocalKiraAtelier.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f))
+            .background(atelierTranslucentOverlayScrim(atelier))
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .testTag("os_page_manager_overlay")
@@ -116,7 +119,7 @@ fun OsPageManagerOverlay(
                         text = "Quản lý trang",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        color = atelier.inkPrimary
                     )
                     Text(
                         text = "$totalPages trang • Chạm vào trang để chuyển nhanh",

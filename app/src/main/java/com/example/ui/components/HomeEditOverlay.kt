@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -18,6 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +37,7 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
@@ -38,14 +45,12 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Widgets
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,11 +60,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,21 +75,23 @@ import androidx.compose.ui.unit.sp
 import com.example.model.BuiltInWidgetType
 import com.example.model.KiraVisualSkin
 import com.example.ui.theme.DmSansFontFamily
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalKiraAtelier
 import com.example.ui.theme.atelierSpecFor
 import com.example.ui.theme.atelierSurface
 
 /**
- * Kira Atelier 7.0 — Long-Press Home Atelier Edit Console & Instrument Gallery.
- * Adapts surface material, ink polarity, and corner radii seamlessly to all 4 Atelier Modes.
+ * Kira OS 8.0 — Long-Press Home Edit Bar, 12-Wallpaper Curated Gallery & Widget Picker.
+ * Authentic Vietnamese OS copywriting with seamless 4-mode material adaptation.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeEditOverlay(
     currentSkin: KiraVisualSkin,
+    currentWallpaperId: String = "",
     glassOpacity: Float,
     onSelectSkin: (KiraVisualSkin) -> Unit,
+    onSelectWallpaper: (String) -> Unit = {},
+    onPickCustomWallpaper: () -> Unit = {},
     onAddBuiltInWidget: (BuiltInWidgetType) -> Unit,
     onAddAndroidSystemWidget: () -> Unit,
     onResetDefaultLayout: () -> Unit,
@@ -97,6 +107,7 @@ fun HomeEditOverlay(
     val atelier = LocalKiraAtelier.current
     val haptic = LocalHapticFeedback.current
     var showWidgetGallery by remember { mutableStateOf(false) }
+    var showWallpaperGallery by remember { mutableStateOf(false) }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -121,13 +132,13 @@ fun HomeEditOverlay(
         ) {
             Column {
                 Text(
-                    text = "Kira Atelier",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "Tùy chỉnh màn hình chính",
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = DmSansFontFamily),
                     fontWeight = FontWeight.SemiBold,
                     color = atelier.inkPrimary
                 )
                 Text(
-                    text = "Chuyển chế độ tức thì · Kéo giữ để di chuyển",
+                    text = "Nhấn giữ biểu tượng để di chuyển hoặc gom thư mục",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
                     color = atelier.inkMuted
                 )
@@ -161,7 +172,7 @@ fun HomeEditOverlay(
             }
         }
 
-        // Instant 4-Soul Atelier Mode Switcher
+        // Instant 4-Mode Switcher
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(vertical = 2.dp)
@@ -214,36 +225,33 @@ fun HomeEditOverlay(
 
         HorizontalDivider(thickness = 0.75.dp, color = atelier.hairline)
 
-        // 5 Architectural Action Keys
+        // 5 Core OS Action Keys
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             EditActionTile(
+                icon = Icons.Rounded.Wallpaper,
+                label = "Hình nền",
+                onClick = { showWallpaperGallery = true },
+                testTag = "home_edit_wallpaper_btn",
+                modifier = Modifier.weight(1f)
+            )
+            EditActionTile(
                 icon = Icons.Rounded.Widgets,
-                label = "Widget",
+                label = "Tiện ích",
                 onClick = { showWidgetGallery = true },
                 testTag = "home_edit_widgets_btn",
                 modifier = Modifier.weight(1f)
             )
             EditActionTile(
                 icon = Icons.Rounded.AutoAwesome,
-                label = "AI Xếp",
+                label = "AI xếp",
                 onClick = {
                     onDismiss()
                     onTriggerAiOrganize()
                 },
                 testTag = "home_edit_ai_organize_btn",
-                modifier = Modifier.weight(1f)
-            )
-            EditActionTile(
-                icon = Icons.Rounded.Wallpaper,
-                label = "Hình nền",
-                onClick = {
-                    onDismiss()
-                    onOpenWallpaperPicker()
-                },
-                testTag = "home_edit_wallpaper_btn",
                 modifier = Modifier.weight(1f)
             )
             EditActionTile(
@@ -258,7 +266,7 @@ fun HomeEditOverlay(
             )
             EditActionTile(
                 icon = Icons.Rounded.Tune,
-                label = "Studio",
+                label = "Cài đặt",
                 onClick = {
                     onDismiss()
                     onOpenStudio()
@@ -269,7 +277,204 @@ fun HomeEditOverlay(
         }
     }
 
-    // Bespoke Instrument & Widget Gallery Sheet
+    // 12-Artwork Curated Wallpaper Gallery Sheet
+    if (showWallpaperGallery) {
+        ModalBottomSheet(
+            onDismissRequest = { showWallpaperGallery = false },
+            containerColor = atelier.surfacePrimary,
+            contentColor = atelier.inkPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 26.dp)
+            ) {
+                Text(
+                    text = "Kho hình nền tuyển chọn",
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = DmSansFontFamily),
+                    fontWeight = FontWeight.SemiBold,
+                    color = atelier.inkPrimary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "12 tác phẩm tự động cân chỉnh màu chữ và thanh trạng thái.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
+                    color = atelier.inkMuted
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Quick actions: Photo Picker & Live System Wallpaper
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(atelier.surfaceElevated)
+                            .border(0.85.dp, atelier.hairline, RoundedCornerShape(14.dp))
+                            .clickable {
+                                showWallpaperGallery = false
+                                onPickCustomWallpaper()
+                            }
+                            .padding(vertical = 11.dp, horizontal = 10.dp)
+                            .testTag("wallpaper_gallery_pick_photo_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = null,
+                            tint = atelier.accent,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Ảnh trong máy",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = DmSansFontFamily),
+                            fontWeight = FontWeight.Medium,
+                            color = atelier.inkPrimary
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (currentWallpaperId == "system") atelier.accent.copy(alpha = 0.16f)
+                                else atelier.surfaceElevated
+                            )
+                            .border(
+                                0.85.dp,
+                                if (currentWallpaperId == "system") atelier.accent else atelier.hairline,
+                                RoundedCornerShape(14.dp)
+                            )
+                            .clickable {
+                                onSelectWallpaper("system")
+                                onOpenWallpaperPicker()
+                                showWallpaperGallery = false
+                            }
+                            .padding(vertical = 11.dp, horizontal = 10.dp)
+                            .testTag("wallpaper_gallery_system_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Wallpaper,
+                            contentDescription = null,
+                            tint = atelier.accent,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Nền hệ thống",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = DmSansFontFamily),
+                            fontWeight = FontWeight.Medium,
+                            color = atelier.inkPrimary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(360.dp)
+                ) {
+                    items(CuratedWallpaperCatalog, key = { it.id }) { item ->
+                        val isSelected = currentWallpaperId == item.id
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(0.62f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(
+                                    width = if (isSelected) 2.2.dp else 0.75.dp,
+                                    color = if (isSelected) atelier.accent else atelier.hairline,
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectWallpaper(item.id)
+                                }
+                                .testTag("wallpaper_thumb_${item.id}")
+                        ) {
+                            Image(
+                                painter = painterResource(item.drawableRes),
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.55f to Color.Transparent,
+                                            1.0f to Color.Black.copy(alpha = 0.72f)
+                                        )
+                                    )
+                            )
+                            if (isSelected) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(atelier.accent)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Đang chọn",
+                                        tint = atelier.onAccent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(horizontal = 8.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = DmSansFontFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.collection,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = DmSansFontFamily,
+                                        fontSize = 9.sp
+                                    ),
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Built-in Widget Gallery Sheet
     if (showWidgetGallery) {
         ModalBottomSheet(
             onDismissRequest = { showWidgetGallery = false },
@@ -279,56 +484,70 @@ fun HomeEditOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp)
-                    .padding(bottom = 28.dp)
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 26.dp)
             ) {
                 Text(
-                    text = "Kho Vật thể Atelier 7.0",
-                    style = MaterialTheme.typography.headlineSmall,
+                    text = "Thư viện tiện ích",
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = DmSansFontFamily),
+                    fontWeight = FontWeight.SemiBold,
                     color = atelier.inkPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Chạm để đặt lên lưới tự do — tự thích ứng theo ${currentSkin.displayName}.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = atelier.inkSecondary
+                    text = "Chạm để đặt ra trang hiện tại, có thể kéo đổi vị trí và kích thước bất kỳ lúc nào.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
+                    color = atelier.inkMuted
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp)
                 ) {
                     items(BuiltInWidgetType.entries, key = { it.name }) { widgetType ->
+                        val icon = when (widgetType) {
+                            BuiltInWidgetType.CLOCK_HERO -> Icons.Rounded.Schedule
+                            BuiltInWidgetType.BATTERY_RING -> Icons.Rounded.BatteryChargingFull
+                            BuiltInWidgetType.LIVE_MEDIA -> Icons.Rounded.MusicNote
+                            BuiltInWidgetType.QUICK_NOTES -> Icons.Rounded.EditNote
+                            BuiltInWidgetType.GAME_STRIP -> Icons.Rounded.SportsEsports
+                            BuiltInWidgetType.CALENDAR_COUNTDOWN -> Icons.Rounded.CalendarMonth
+                            BuiltInWidgetType.WORLD_CLOCK_FOCUS -> Icons.Rounded.Public
+                            BuiltInWidgetType.QUICK_TOGGLES -> Icons.Rounded.FlashOn
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(atelier.cardRadiusDp.dp))
+                                .clip(RoundedCornerShape(atelier.cardRadiusDp.coerceAtMost(20).dp))
                                 .background(atelier.surfaceElevated)
-                                .border(0.85.dp, atelier.hairline, RoundedCornerShape(atelier.cardRadiusDp.dp))
+                                .border(0.85.dp, atelier.hairline, RoundedCornerShape(atelier.cardRadiusDp.coerceAtMost(20).dp))
                                 .clickable {
                                     onAddBuiltInWidget(widgetType)
                                     showWidgetGallery = false
                                 }
-                                .padding(horizontal = 14.dp, vertical = 14.dp)
-                                .testTag("gallery_add_${widgetType.name}")
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("add_builtin_widget_${widgetType.name}")
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape((atelier.cardRadiusDp - 8).coerceAtLeast(10).dp))
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(atelier.accent.copy(alpha = 0.14f))
                             ) {
                                 Icon(
-                                    imageVector = iconForBuiltInWidget(widgetType),
+                                    imageVector = icon,
                                     contentDescription = null,
                                     tint = atelier.accent,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -336,30 +555,24 @@ fun HomeEditOverlay(
                                 ) {
                                     Text(
                                         text = widgetType.displayName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = atelier.inkPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = DmSansFontFamily),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = atelier.inkPrimary
                                     )
                                     Text(
                                         text = "${widgetType.defaultColSpan}×${widgetType.defaultRowSpan}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 10.sp
-                                        ),
-                                        color = atelier.accent
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = atelier.inkMuted
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = widgetType.description,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = DmSansFontFamily),
                                     color = atelier.inkSecondary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -369,48 +582,46 @@ fun HomeEditOverlay(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Thêm Widget",
+                                    contentDescription = "Thêm tiện ích",
                                     tint = atelier.onAccent,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
                     }
+                }
 
-                    item(key = "gallery_system_actions") {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Button(
-                                onClick = {
-                                    showWidgetGallery = false
-                                    onDismiss()
-                                    onAddAndroidSystemWidget()
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("gallery_add_system_widget_btn")
-                            ) {
-                                Text("Widget Hệ thống", maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    onResetDefaultLayout()
-                                    showWidgetGallery = false
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("gallery_reset_grid_btn")
-                            ) {
-                                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Lưới chuẩn", maxLines = 1)
-                            }
-                        }
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            showWidgetGallery = false
+                            onDismiss()
+                            onAddAndroidSystemWidget()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("gallery_system_widget_btn")
+                    ) {
+                        Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tiện ích hệ thống", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showWidgetGallery = false
+                            onResetDefaultLayout()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("gallery_reset_layout_btn")
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Đặt lại bố cục", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -427,46 +638,32 @@ private fun EditActionTile(
     modifier: Modifier = Modifier
 ) {
     val atelier = LocalKiraAtelier.current
-    val tileRadius = (atelier.cardRadiusDp - 6).coerceIn(10, 18).dp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = modifier
-            .height(56.dp)
-            .clip(RoundedCornerShape(tileRadius))
+            .clip(RoundedCornerShape(14.dp))
             .background(atelier.inkPrimary.copy(alpha = 0.06f))
-            .border(0.75.dp, atelier.hairline, RoundedCornerShape(tileRadius))
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .padding(vertical = 10.dp, horizontal = 4.dp)
             .testTag(testTag)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = atelier.inkPrimary,
-            modifier = Modifier.size(19.dp)
+            modifier = Modifier.size(20.dp)
         )
-        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = DmSansFontFamily,
-                fontSize = 10.5.sp
+                fontSize = 11.sp
             ),
+            fontWeight = FontWeight.Medium,
             color = atelier.inkSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
-}
-
-private fun iconForBuiltInWidget(type: BuiltInWidgetType): ImageVector = when (type) {
-    BuiltInWidgetType.CLOCK_HERO -> Icons.Rounded.Schedule
-    BuiltInWidgetType.BATTERY_RING -> Icons.Rounded.BatteryChargingFull
-    BuiltInWidgetType.LIVE_MEDIA -> Icons.Rounded.MusicNote
-    BuiltInWidgetType.QUICK_NOTES -> Icons.Rounded.EditNote
-    BuiltInWidgetType.GAME_STRIP -> Icons.Rounded.SportsEsports
-    BuiltInWidgetType.CALENDAR_COUNTDOWN -> Icons.Rounded.CalendarMonth
-    BuiltInWidgetType.WORLD_CLOCK_FOCUS -> Icons.Rounded.Public
-    BuiltInWidgetType.QUICK_TOGGLES -> Icons.Rounded.FlashOn
 }

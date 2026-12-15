@@ -64,6 +64,9 @@ import com.example.data.IconPackManager
 import com.example.model.AppFolder
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
+import com.example.ui.theme.LocalKiraAtelier
+import com.example.ui.theme.atelierSurface
+import com.example.ui.theme.atelierTranslucentOverlayScrim
 
 /**
  * Authentic iOS / HyperOS Frosted Glass Folder Popup.
@@ -114,11 +117,12 @@ fun OsGlassFolderPopup(
             }
         }
 
+        val atelier = LocalKiraAtelier.current
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.56f))
+                .background(atelierTranslucentOverlayScrim(atelier))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -150,11 +154,11 @@ fun OsGlassFolderPopup(
                             onValueChange = { draftTitle = it.take(28) },
                             singleLine = true,
                             textStyle = MaterialTheme.typography.headlineMedium.copy(
-                                color = Color.White,
+                                color = atelier.inkPrimary,
                                 textAlign = TextAlign.Center,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            cursorBrush = SolidColor(atelier.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = {
                                 onRenameFolder(currentFolder, draftTitle)
@@ -162,7 +166,7 @@ fun OsGlassFolderPopup(
                             }),
                             modifier = Modifier
                                 .widthIn(min = 120.dp, max = 240.dp)
-                                .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                .background(atelier.inkPrimary.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                                 .testTag("folder_rename_input")
                         )
@@ -175,19 +179,19 @@ fun OsGlassFolderPopup(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(atelier.accent)
                         ) {
                             Icon(
                                 Icons.Rounded.Check,
                                 contentDescription = "Lưu tên thư mục",
-                                tint = MaterialTheme.colorScheme.onPrimary
+                                tint = atelier.onAccent
                             )
                         }
                     } else {
                         Text(
                             text = currentFolder.name,
                             style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White,
+                            color = atelier.inkPrimary,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
@@ -198,15 +202,16 @@ fun OsGlassFolderPopup(
                     }
                 }
 
-                // Frosted Glass Container
-                val cardShape = RoundedCornerShape(32.dp)
-                Surface(
-                    shape = cardShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
-                    tonalElevation = 8.dp,
+                // Unified Atelier Frosted Glass Container
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), cardShape)
+                        .atelierSurface(
+                            spec = atelier,
+                            cornerRadiusDp = atelier.cardRadiusDp.coerceAtLeast(22),
+                            glassOpacity = 0.56f,
+                            elevated = true
+                        )
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         if (addingAppsMode) {

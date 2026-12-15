@@ -92,6 +92,8 @@ import com.example.model.TelemetrySample
 import com.example.model.ThermalLevel
 import com.example.model.UiState
 import com.example.ui.components.KiraAppIconGraphic
+import com.example.ui.theme.DmSansFontFamily
+import com.example.ui.theme.LocalKiraAtelier
 import kotlin.coroutines.cancellation.CancellationException
 
 private val OledBlack = Color(0xFF06070A)
@@ -171,6 +173,7 @@ fun GameSpaceScreen(
         telemetry.thermalLevel == ThermalLevel.HOT ||
         telemetry.thermalLevel == ThermalLevel.THROTTLING
 
+    val atelier = LocalKiraAtelier.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -182,7 +185,7 @@ fun GameSpaceScreen(
                 translationX = p * 96f
                 alpha = 1f - p * 0.35f
             }
-            .background(OledBlack)
+            .background(atelier.canvasBg)
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .testTag("game_space_screen")
@@ -205,40 +208,39 @@ fun GameSpaceScreen(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(CircleShape)
-                                .background(OledCard)
-                                .border(1.dp, OledBorder, CircleShape)
+                                .background(atelier.surfaceElevated)
+                                .border(0.85.dp, atelier.hairline, CircleShape)
                                 .testTag("gamespace_back_btn")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Quay lại",
-                                tint = Color.White
+                                tint = atelier.inkPrimary
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "GAME SPACE PRO 3.0",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    letterSpacing = 1.4.sp,
-                                    fontWeight = FontWeight.Bold
+                                text = "Không gian trò chơi",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = DmSansFontFamily,
+                                    fontWeight = FontWeight.SemiBold
                                 ),
-                                color = Color.White
+                                color = atelier.inkPrimary
                             )
                             Text(
-                                text = "${games.size} trò chơi • Nhật ký phiên & AI thời gian thực",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF94A3B8)
+                                text = "${games.size} trò chơi · Nhiệt độ & hiệu năng trực tiếp",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
+                                color = atelier.inkSecondary
                             )
                         }
                     }
 
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = ProCrimson.copy(alpha = 0.16f),
+                        color = atelier.accent.copy(alpha = 0.16f),
                         modifier = Modifier
-                            .border(1.dp, ProCrimson.copy(alpha = 0.55f), RoundedCornerShape(50))
+                            .border(1.dp, atelier.accent.copy(alpha = 0.50f), RoundedCornerShape(50))
                             .clip(RoundedCornerShape(50))
                             .clickable { showAddGamesSheet = true }
                             .testTag("gamespace_add_game_btn")
@@ -247,7 +249,7 @@ fun GameSpaceScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, tint = ProCrimson, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = atelier.accent, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Thêm",
