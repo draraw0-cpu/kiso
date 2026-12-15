@@ -328,24 +328,24 @@ enum class KiraVisualSkin(
     val badge: String
 ) {
     LIQUID_GLASS(
-        displayName = "Liquid Glass",
-        tagline = "Kính mờ đa lớp chuẩn HyperOS & iOS, đồng hồ điêu khắc sang trọng",
-        badge = "HyperOS / iOS"
-    ),
-    MATERIAL_PURE(
-        displayName = "Material You Pure",
-        tagline = "Tối giản chuẩn Pixel, màu động theo hình nền, tối đa khoảng thở",
-        badge = "Pixel Pure"
+        displayName = "Editorial Depth",
+        tagline = "Tạp chí nghệ thuật, chữ Serif điêu khắc & kính quang học sáng ấm",
+        badge = "Editorial"
     ),
     CYBER_MONO(
-        displayName = "Cyber Mono",
-        tagline = "OLED tương phản cao, đồng hồ Dot-Matrix & widget hình học cá tính",
-        badge = "Nothing OS"
+        displayName = "Tactile Industrial",
+        tagline = "Nhôm anodized lì, đồng hồ kim cơ khí & công tắc vật lý sắc nét",
+        badge = "Industrial"
+    ),
+    MATERIAL_PURE(
+        displayName = "Warm Zen",
+        tagline = "Giấy Washi Kyoto ấm áp, triện đỏ Hanko & khoảng thở thanh tịnh",
+        badge = "Kyoto Zen"
     ),
     NIAGARA_FLOW(
-        displayName = "Niagara Flow",
-        tagline = "Tối ưu 1 tay chuẩn công thái học, danh sách yêu thích & thanh A–Z mượt",
-        badge = "1-Hand Zen"
+        displayName = "Pure Monolith",
+        tagline = "Tối giản Thụy Sĩ một tay, đường kẻ kiến trúc & ánh sáng thuần khiết",
+        badge = "Monolith"
     )
 }
 

@@ -278,4 +278,62 @@ class KiraLauncher65RobolectricTest {
         assertEquals(KiraVisualSkin.CYBER_MONO, selectedSkin)
         assertTrue(aiTriggered)
     }
+
+    @Test
+    fun atelierAuthPoster_switchesAllFourSoulsAndTriggersGoogleSignIn() {
+        val picked = mutableListOf<KiraVisualSkin>()
+        var signInClicks = 0
+
+        composeRule.setContent {
+            KiraLauncherTheme(visualSkin = KiraVisualSkin.LIQUID_GLASS) {
+                com.example.ui.screens.AuthScreen(
+                    isSigningIn = false,
+                    errorMessage = null,
+                    selectedSkin = KiraVisualSkin.LIQUID_GLASS,
+                    onSelectSkin = { picked.add(it) },
+                    onGoogleSignIn = { signInClicks++ }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("auth_screen").assertIsDisplayed()
+        composeRule.onNodeWithText("KIRA ATELIER").assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_atelier_CYBER_MONO").performClick()
+        composeRule.onNodeWithTag("auth_atelier_MATERIAL_PURE").performClick()
+        composeRule.onNodeWithTag("auth_atelier_NIAGARA_FLOW").performClick()
+        composeRule.onNodeWithTag("google_sign_in_button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(
+            listOf(KiraVisualSkin.CYBER_MONO, KiraVisualSkin.MATERIAL_PURE, KiraVisualSkin.NIAGARA_FLOW),
+            picked
+        )
+        assertEquals(1, signInClicks)
+    }
+
+    @Test
+    fun atelierDesignSystem_definesFourDistinctMaterialWorldsAndContrastPolarity() {
+        val specs = KiraVisualSkin.entries.map { com.example.ui.theme.atelierSpecFor(it) }
+        assertEquals(4, specs.map { it.surfaceStyle }.distinct().size)
+        assertEquals(4, specs.map { it.defaultWallpaperId }.distinct().size)
+        assertEquals(4, specs.map { it.editionStamp }.distinct().size)
+
+        val zenSpec = com.example.ui.theme.atelierSpecFor(KiraVisualSkin.MATERIAL_PURE)
+        assertTrue(zenSpec.isLightPalette)
+        assertTrue(
+            com.example.ui.theme.effectiveSupportsDarkWallpaperInk(
+                wallpaperId = "atelier_zen",
+                skin = KiraVisualSkin.MATERIAL_PURE,
+                systemContrast = com.example.model.WallpaperContrastState(supportsDarkText = false)
+            )
+        )
+        assertFalse(
+            com.example.ui.theme.effectiveSupportsDarkWallpaperInk(
+                wallpaperId = "atelier_monolith",
+                skin = KiraVisualSkin.NIAGARA_FLOW,
+                systemContrast = com.example.model.WallpaperContrastState(supportsDarkText = true)
+            )
+        )
+    }
 }

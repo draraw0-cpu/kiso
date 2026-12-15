@@ -259,6 +259,8 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
             AuthScreen(
                 isSigningIn = isSigningIn,
                 errorMessage = authError,
+                selectedSkin = visualSkin,
+                onSelectSkin = { viewModel.setVisualSkin(it) },
                 onGoogleSignIn = {
                     isSigningIn = true
                     authError = null

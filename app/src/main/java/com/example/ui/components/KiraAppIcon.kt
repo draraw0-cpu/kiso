@@ -98,6 +98,14 @@ fun KiraAppIconGraphic(
 
     val bitmap = cachedNow ?: asyncBitmap
 
+    val atelier = com.example.ui.theme.LocalKiraAtelier.current
+    val frameBorderColor = when (atelier.skin) {
+        com.example.model.KiraVisualSkin.CYBER_MONO -> Color.White.copy(alpha = 0.22f)
+        com.example.model.KiraVisualSkin.LIQUID_GLASS -> Color(0xFFFFF8EE).copy(alpha = 0.24f)
+        com.example.model.KiraVisualSkin.MATERIAL_PURE -> Color(0xFF2B241C).copy(alpha = 0.14f)
+        com.example.model.KiraVisualSkin.NIAGARA_FLOW -> Color.Transparent
+    }
+
     Box(modifier = modifier.size(size)) {
         Box(
             contentAlignment = Alignment.Center,
@@ -105,8 +113,13 @@ fun KiraAppIconGraphic(
                 .fillMaxSize()
                 .clip(shape)
                 .background(
-                    if (bitmap == null) MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+                    if (bitmap == null) atelier.surfaceElevated
                     else Color.Transparent
+                )
+                .then(
+                    if (frameBorderColor != Color.Transparent) {
+                        Modifier.border(0.75.dp, frameBorderColor, shape)
+                    } else Modifier
                 )
         ) {
             if (bitmap != null) {
@@ -121,12 +134,12 @@ fun KiraAppIconGraphic(
                     text = app.label.take(1).uppercase(),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = atelier.inkSecondary
                 )
             }
         }
 
-        // Real OS Notification Badge (iOS / HyperOS style crimson pill)
+        // Crisp Atelier Notification Badge
         if (badgeCount > 0) {
             NotificationBadgePill(
                 count = badgeCount,
@@ -145,13 +158,13 @@ fun KiraAppIconGraphic(
                     .offset(x = 2.dp, y = 2.dp)
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF0F172A))
-                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                    .background(atelier.canvasBg)
+                    .border(1.dp, atelier.hairlineStrong, CircleShape)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Lock,
                     contentDescription = "Đã khóa PIN",
-                    tint = Color.White,
+                    tint = atelier.inkPrimary,
                     modifier = Modifier.size(10.dp)
                 )
             }
@@ -164,14 +177,15 @@ fun NotificationBadgePill(
     count: Int,
     modifier: Modifier = Modifier
 ) {
+    val atelier = com.example.ui.theme.LocalKiraAtelier.current
     val label = if (count > 99) "99+" else count.toString()
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
             .clip(CircleShape)
-            .background(Color(0xFFFF3B5C))
-            .border(1.2.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+            .background(atelier.accent)
+            .border(1.2.dp, atelier.canvasBg, CircleShape)
             .padding(horizontal = 4.dp)
     ) {
         Text(
@@ -181,7 +195,7 @@ fun NotificationBadgePill(
                 fontWeight = FontWeight.Bold,
                 lineHeight = 11.sp
             ),
-            color = Color.White,
+            color = atelier.onAccent,
             maxLines = 1
         )
     }
@@ -202,8 +216,9 @@ fun KiraOsAppTile(
     pressed: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val atelier = com.example.ui.theme.LocalKiraAtelier.current
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
+        targetValue = if (pressed) 0.90f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessHigh
@@ -231,31 +246,32 @@ fun KiraOsAppTile(
             isLocked = isLocked
         )
         if (showLabel) {
-            val supportsDarkInk = onWallpaper && LocalWallpaperContrast.current.supportsDarkText
+            val supportsDarkInk = onWallpaper && (atelier.isLightPalette || LocalWallpaperContrast.current.supportsDarkText)
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.5.sp,
+                    fontFamily = com.example.ui.theme.DmSansFontFamily,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     shadow = when {
                         !onWallpaper -> null
                         supportsDarkInk -> Shadow(
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = Color(0xFFFFFCF7).copy(alpha = 0.55f),
                             offset = Offset(0f, 1f),
-                            blurRadius = 4f
+                            blurRadius = 3f
                         )
                         else -> Shadow(
-                            color = Color.Black.copy(alpha = 0.72f),
+                            color = Color.Black.copy(alpha = 0.65f),
                             offset = Offset(0f, 1.5f),
                             blurRadius = 5f
                         )
                     }
                 ),
                 color = when {
-                    !onWallpaper -> MaterialTheme.colorScheme.onSurface
-                    supportsDarkInk -> Color(0xFF0F172A)
-                    else -> Color.White
+                    !onWallpaper -> atelier.inkPrimary
+                    supportsDarkInk -> Color(0xFF1F1C18)
+                    else -> Color(0xFFFAF8F4)
                 },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

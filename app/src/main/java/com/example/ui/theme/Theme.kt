@@ -1,7 +1,6 @@
 package com.example.ui.theme
 
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -9,6 +8,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -37,33 +37,40 @@ fun KiraLauncherTheme(
     useDynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val isDark = when {
-        visualSkin == KiraVisualSkin.CYBER_MONO -> true
-        darkModeOption == DarkModeOption.SYSTEM -> isSystemInDarkTheme()
-        darkModeOption == DarkModeOption.LIGHT -> false
-        else -> true
-    }
-
+    val atelierSpec = remember(visualSkin) { atelierSpecFor(visualSkin) }
     val context = LocalContext.current
+
     val colorScheme = when {
-        visualSkin == KiraVisualSkin.CYBER_MONO -> GamingMechaDarkScheme
-        (useDynamicColor || visualSkin == KiraVisualSkin.MATERIAL_PURE || themeStyle == ThemeStyle.MATERIAL_YOU) &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && themeStyle == ThemeStyle.MATERIAL_YOU -> {
+            if (atelierSpec.isLightPalette && darkModeOption != DarkModeOption.DARK) {
+                dynamicLightColorScheme(context)
+            } else {
+                dynamicDarkColorScheme(context)
+            }
         }
-        else -> colorSchemeForStyle(themeStyle, isDark)
+        else -> atelierColorSchemeFor(visualSkin)
     }
 
-    val skinTypography = typographyForSkin(visualSkin)
+    val skinTypography = remember(visualSkin) { typographyForSkin(visualSkin) }
+    val atelierShapes = remember(atelierSpec) {
+        Shapes(
+            extraSmall = RoundedCornerShape((atelierSpec.cardRadiusDp - 10).coerceAtLeast(6).dp),
+            small = RoundedCornerShape((atelierSpec.cardRadiusDp - 6).coerceAtLeast(10).dp),
+            medium = RoundedCornerShape(atelierSpec.cardRadiusDp.dp),
+            large = RoundedCornerShape(atelierSpec.dockRadiusDp.dp),
+            extraLarge = RoundedCornerShape((atelierSpec.dockRadiusDp + 6).dp),
+        )
+    }
 
     CompositionLocalProvider(
         LocalKiraSkin provides visualSkin,
+        LocalKiraAtelier provides atelierSpec,
         LocalWallpaperContrast provides wallpaperContrast
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = skinTypography,
-            shapes = KiraShapes,
+            shapes = atelierShapes,
             content = content
         )
     }

@@ -9,6 +9,29 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.KiraVisualSkin
 
+val CormorantGaramondFontFamily = FontFamily(
+    Font(R.font.cormorant_garamond, FontWeight.Light),
+    Font(R.font.cormorant_garamond, FontWeight.Normal),
+    Font(R.font.cormorant_garamond, FontWeight.Medium),
+    Font(R.font.cormorant_garamond, FontWeight.SemiBold),
+    Font(R.font.cormorant_garamond, FontWeight.Bold),
+)
+
+val SyneFontFamily = FontFamily(
+    Font(R.font.syne, FontWeight.Normal),
+    Font(R.font.syne, FontWeight.Medium),
+    Font(R.font.syne, FontWeight.SemiBold),
+    Font(R.font.syne, FontWeight.Bold),
+)
+
+val DmSansFontFamily = FontFamily(
+    Font(R.font.dm_sans, FontWeight.Light),
+    Font(R.font.dm_sans, FontWeight.Normal),
+    Font(R.font.dm_sans, FontWeight.Medium),
+    Font(R.font.dm_sans, FontWeight.SemiBold),
+    Font(R.font.dm_sans, FontWeight.Bold),
+)
+
 val OutfitFontFamily = FontFamily(
     Font(R.font.outfit, FontWeight.Light),
     Font(R.font.outfit, FontWeight.Normal),
@@ -42,64 +65,74 @@ val JetBrainsMonoFontFamily = FontFamily(
 
 fun typographyForSkin(skin: KiraVisualSkin): Typography {
     val displayFamily = when (skin) {
-        KiraVisualSkin.LIQUID_GLASS -> OutfitFontFamily
-        KiraVisualSkin.MATERIAL_PURE -> PlusJakartaSansFontFamily
         KiraVisualSkin.CYBER_MONO -> SpaceGroteskFontFamily
-        KiraVisualSkin.NIAGARA_FLOW -> OutfitFontFamily
+        KiraVisualSkin.LIQUID_GLASS -> CormorantGaramondFontFamily
+        KiraVisualSkin.MATERIAL_PURE -> CormorantGaramondFontFamily
+        KiraVisualSkin.NIAGARA_FLOW -> SyneFontFamily
     }
     val bodyFamily = when (skin) {
         KiraVisualSkin.CYBER_MONO -> SpaceGroteskFontFamily
-        else -> PlusJakartaSansFontFamily
+        KiraVisualSkin.LIQUID_GLASS -> DmSansFontFamily
+        KiraVisualSkin.MATERIAL_PURE -> DmSansFontFamily
+        KiraVisualSkin.NIAGARA_FLOW -> DmSansFontFamily
+    }
+    val labelFamily = when (skin) {
+        KiraVisualSkin.CYBER_MONO, KiraVisualSkin.NIAGARA_FLOW -> JetBrainsMonoFontFamily
+        else -> DmSansFontFamily
     }
 
     return Typography(
         displayLarge = TextStyle(
-            fontFamily = if (skin == KiraVisualSkin.CYBER_MONO) JetBrainsMonoFontFamily else displayFamily,
+            fontFamily = displayFamily,
             fontWeight = FontWeight.Light,
-            fontSize = 62.sp,
-            lineHeight = 66.sp,
-            letterSpacing = if (skin == KiraVisualSkin.CYBER_MONO) (-1.0).sp else (-2.2).sp,
+            fontSize = if (skin == KiraVisualSkin.LIQUID_GLASS || skin == KiraVisualSkin.MATERIAL_PURE) 74.sp else 60.sp,
+            lineHeight = if (skin == KiraVisualSkin.LIQUID_GLASS || skin == KiraVisualSkin.MATERIAL_PURE) 76.sp else 64.sp,
+            letterSpacing = when (skin) {
+                KiraVisualSkin.CYBER_MONO -> (-1.0).sp
+                KiraVisualSkin.NIAGARA_FLOW -> (-1.6).sp
+                else -> (-2.0).sp
+            },
             fontFeatureSettings = "tnum"
         ),
         displayMedium = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 40.sp,
+            fontSize = 42.sp,
             lineHeight = 46.sp,
-            letterSpacing = (-1.2).sp,
+            letterSpacing = (-0.8).sp,
             fontFeatureSettings = "tnum"
         ),
         displaySmall = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 30.sp,
+            fontSize = 32.sp,
             lineHeight = 36.sp,
-            letterSpacing = (-0.6).sp
+            letterSpacing = (-0.4).sp
         ),
         headlineLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 26.sp,
-            lineHeight = 32.sp,
-            letterSpacing = (-0.4).sp
+            fontSize = 28.sp,
+            lineHeight = 33.sp,
+            letterSpacing = (-0.3).sp
         ),
         headlineMedium = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 22.sp,
+            fontSize = 23.sp,
             lineHeight = 28.sp,
-            letterSpacing = (-0.25).sp
+            letterSpacing = (-0.2).sp
         ),
         headlineSmall = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 18.sp,
+            fontSize = 19.sp,
             lineHeight = 24.sp
         ),
         titleLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 18.sp,
+            fontSize = 19.sp,
             lineHeight = 24.sp
         ),
         titleMedium = TextStyle(
@@ -111,7 +144,7 @@ fun typographyForSkin(skin: KiraVisualSkin): Typography {
         titleSmall = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
+            fontSize = 13.5.sp,
             lineHeight = 18.sp
         ),
         bodyLarge = TextStyle(
@@ -123,7 +156,7 @@ fun typographyForSkin(skin: KiraVisualSkin): Typography {
         bodyMedium = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Normal,
-            fontSize = 13.sp,
+            fontSize = 13.5.sp,
             lineHeight = 19.sp
         ),
         bodySmall = TextStyle(
@@ -133,22 +166,25 @@ fun typographyForSkin(skin: KiraVisualSkin): Typography {
             lineHeight = 16.sp
         ),
         labelLarge = TextStyle(
-            fontFamily = bodyFamily,
+            fontFamily = labelFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-            lineHeight = 18.sp
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            letterSpacing = if (labelFamily == JetBrainsMonoFontFamily) 0.4.sp else 0.1.sp
         ),
         labelMedium = TextStyle(
-            fontFamily = bodyFamily,
+            fontFamily = labelFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 12.sp,
-            lineHeight = 15.sp
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
+            letterSpacing = if (labelFamily == JetBrainsMonoFontFamily) 0.5.sp else 0.1.sp
         ),
         labelSmall = TextStyle(
-            fontFamily = bodyFamily,
+            fontFamily = labelFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            lineHeight = 14.sp
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            letterSpacing = if (labelFamily == JetBrainsMonoFontFamily) 0.6.sp else 0.15.sp
         )
     )
 }

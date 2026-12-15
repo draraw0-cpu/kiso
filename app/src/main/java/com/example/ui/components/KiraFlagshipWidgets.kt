@@ -1,16 +1,25 @@
 package com.example.ui.components
 
 import android.os.SystemClock
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,40 +30,36 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import kotlinx.coroutines.delay
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -72,18 +77,24 @@ import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
 import com.example.model.KiraVisualSkin
 import com.example.model.QuickNote
+import com.example.ui.theme.CormorantGaramondFontFamily
+import com.example.ui.theme.DmSansFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalKiraAtelier
 import com.example.ui.theme.LocalKiraSkin
 import com.example.ui.theme.LocalWallpaperContrast
-import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
-
-private val NothingCrimson = Color(0xFFFF2E54)
-private val NothingOled = Color(0xFF0A0C10)
+import com.example.ui.theme.SyneFontFamily
+import com.example.ui.theme.atelierSurface
+import kotlinx.coroutines.delay
+import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * Renders any of Kira OS Launcher 6.0's 5 Built-in Flagship Widgets directly on the Free-Cell Home Grid,
- * adapting typography, surface material, border geometry, and wallpaper luminance contrast to the active Skin.
+ * Kira Atelier 7.0 — Bespoke Physical, Horological & Editorial Home Widgets.
+ * Every widget morphs its material finish, typography, and instrument geometry across all 4 Atelier Modes.
  */
 @Composable
 fun KiraBuiltInWidgetCard(
@@ -200,41 +211,40 @@ fun KiraBuiltInWidgetCard(
 internal fun Modifier.skinWidgetSurface(
     skin: KiraVisualSkin,
     glassOpacity: Float,
-    cornerRadiusDp: Int = 26
+    cornerRadiusDp: Int = LocalKiraAtelier.current.cardRadiusDp
 ): Modifier {
-    val shape = RoundedCornerShape(cornerRadiusDp.dp)
-    return when (skin) {
-        KiraVisualSkin.LIQUID_GLASS -> this.liquidGlass(shape = shape, baseAlpha = (glassOpacity + 0.06f).coerceAtMost(0.68f))
-        KiraVisualSkin.MATERIAL_PURE -> this
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
-        KiraVisualSkin.CYBER_MONO -> this
-            .clip(shape)
-            .background(NothingOled.copy(alpha = 0.92f))
-            .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
-        KiraVisualSkin.NIAGARA_FLOW -> this.liquidGlass(shape = shape, baseAlpha = (glassOpacity * 0.9f).coerceAtLeast(0.22f))
-    }
+    val atelier = LocalKiraAtelier.current
+    return this.atelierSurface(
+        spec = atelier,
+        cornerRadiusDp = cornerRadiusDp,
+        glassOpacity = glassOpacity
+    )
 }
 
 @Composable
 internal fun skinPrimaryInk(skin: KiraVisualSkin, onBareWallpaper: Boolean = false): Color {
+    val atelier = LocalKiraAtelier.current
     val contrast = LocalWallpaperContrast.current
     return when {
-        onBareWallpaper && contrast.supportsDarkText -> Color(0xFF0F172A)
-        onBareWallpaper -> Color.White
-        skin == KiraVisualSkin.MATERIAL_PURE -> MaterialTheme.colorScheme.onSurface
-        else -> Color.White
+        onBareWallpaper && (atelier.isLightPalette || contrast.supportsDarkText) -> Color(0xFF1A1714)
+        onBareWallpaper -> Color(0xFFFAF8F4)
+        else -> atelier.inkPrimary
     }
 }
 
 @Composable
 internal fun skinSecondaryInk(skin: KiraVisualSkin, onBareWallpaper: Boolean = false): Color {
-    return skinPrimaryInk(skin, onBareWallpaper).copy(alpha = 0.72f)
+    val atelier = LocalKiraAtelier.current
+    val contrast = LocalWallpaperContrast.current
+    return when {
+        onBareWallpaper && (atelier.isLightPalette || contrast.supportsDarkText) -> Color(0xFF1A1714).copy(alpha = 0.64f)
+        onBareWallpaper -> Color(0xFFFAF8F4).copy(alpha = 0.72f)
+        else -> atelier.inkSecondary
+    }
 }
 
 /**
- * 1. Flagship Clock Hero Widget (4x2) — genuinely transforms architecture per Skin!
+ * 1. Atelier Centerpiece Clock (4×2 / 4×1) — 4 completely distinct sculptural architectures.
  */
 @Composable
 private fun ClockHeroFlagshipWidget(
@@ -244,182 +254,429 @@ private fun ClockHeroFlagshipWidget(
     modifier: Modifier = Modifier
 ) {
     val skin = LocalKiraSkin.current
+    val atelier = LocalKiraAtelier.current
     val contrast = LocalWallpaperContrast.current
     val bareInk = skinPrimaryInk(skin, onBareWallpaper = true)
-    val shadow = if (contrast.supportsDarkText) {
-        Shadow(Color.White.copy(alpha = 0.55f), Offset(0f, 1f), 6f)
+    val bareSubInk = skinSecondaryInk(skin, onBareWallpaper = true)
+
+    var secondsNow by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.SECOND)) }
+    var minutesNow by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.MINUTE)) }
+    var hoursNow by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR)) }
+
+    LaunchedEffect(skin) {
+        if (skin == KiraVisualSkin.CYBER_MONO || skin == KiraVisualSkin.NIAGARA_FLOW) {
+            while (true) {
+                val cal = Calendar.getInstance()
+                secondsNow = cal.get(Calendar.SECOND)
+                minutesNow = cal.get(Calendar.MINUTE)
+                hoursNow = cal.get(Calendar.HOUR)
+                delay(1_000L)
+            }
+        }
+    }
+
+    val softShadow = if (atelier.isLightPalette || contrast.supportsDarkText) {
+        Shadow(Color(0xFFFFFCF7).copy(alpha = 0.45f), Offset(0f, 1f), 4f)
     } else {
-        Shadow(Color.Black.copy(alpha = 0.52f), Offset(0f, 2f), 12f)
+        Shadow(Color.Black.copy(alpha = 0.42f), Offset(0f, 2f), 14f)
     }
 
     when (skin) {
         KiraVisualSkin.CYBER_MONO -> {
-            // Nothing OS OLED Dot-Matrix Technical Clock Card
-            Box(
+            // TACTILE INDUSTRIAL — Braun / Teenage Engineering Machined Chronograph Deck
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = modifier
                     .fillMaxSize()
-                    .skinWidgetSurface(skin, glassOpacity, cornerRadiusDp = 28)
+                    .atelierSurface(atelier, cornerRadiusDp = atelier.cardRadiusDp, glassOpacity = glassOpacity)
                     .clickable(onClick = onClick)
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
                     .testTag("widget_clock_cyber")
             ) {
+                // Live Mechanical Analog Watch Face (Canvas)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .aspectRatio(1f)
+                        .clip(CircleShape)
+                        .background(atelier.surfaceRecessed)
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .padding(6.dp)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val radius = size.minDimension / 2f
+
+                        // 60 crisp machined dial ticks
+                        for (i in 0 until 60) {
+                            val angle = (i * 6.0 - 90.0) * PI / 180.0
+                            val isHour = i % 5 == 0
+                            val tickLen = if (isHour) radius * 0.15f else radius * 0.07f
+                            val start = Offset(
+                                center.x + ((radius - tickLen) * cos(angle)).toFloat(),
+                                center.y + ((radius - tickLen) * sin(angle)).toFloat()
+                            )
+                            val end = Offset(
+                                center.x + (radius * cos(angle)).toFloat(),
+                                center.y + (radius * sin(angle)).toFloat()
+                            )
+                            drawLine(
+                                color = if (isHour) Color(0xFFF3F1EB).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.22f),
+                                start = start,
+                                end = end,
+                                strokeWidth = if (isHour) 1.8.dp.toPx() else 0.9.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+
+                        // Hour hand
+                        val hourAngle = ((hoursNow + minutesNow / 60.0) * 30.0 - 90.0) * PI / 180.0
+                        drawLine(
+                            color = Color(0xFFF3F1EB),
+                            start = center,
+                            end = Offset(
+                                center.x + (radius * 0.48f * cos(hourAngle)).toFloat(),
+                                center.y + (radius * 0.48f * sin(hourAngle)).toFloat()
+                            ),
+                            strokeWidth = 3.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+
+                        // Minute hand
+                        val minAngle = ((minutesNow + secondsNow / 60.0) * 6.0 - 90.0) * PI / 180.0
+                        drawLine(
+                            color = Color(0xFFD6D3C9),
+                            start = center,
+                            end = Offset(
+                                center.x + (radius * 0.70f * cos(minAngle)).toFloat(),
+                                center.y + (radius * 0.70f * sin(minAngle)).toFloat()
+                            ),
+                            strokeWidth = 2.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+
+                        // Live Signal-Orange Second Hand (Braun signature!)
+                        val secAngle = (secondsNow * 6.0 - 90.0) * PI / 180.0
+                        drawLine(
+                            color = atelier.accent,
+                            start = Offset(
+                                center.x - (radius * 0.16f * cos(secAngle)).toFloat(),
+                                center.y - (radius * 0.16f * sin(secAngle)).toFloat()
+                            ),
+                            end = Offset(
+                                center.x + (radius * 0.78f * cos(secAngle)).toFloat(),
+                                center.y + (radius * 0.78f * sin(secAngle)).toFloat()
+                            ),
+                            strokeWidth = 1.4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+
+                        // Machined center pivot pin
+                        drawCircle(color = atelier.accent, radius = 3.2.dp.toPx(), center = center)
+                        drawCircle(color = Color(0xFF141517), radius = 1.2.dp.toPx(), center = center)
+                    }
+                }
+
+                // Precision Digital Instrument Readout
                 Column(
                     verticalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(vertical = 2.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(NothingCrimson))
-                            Text(
-                                text = "KIRA // OS 6.0",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    letterSpacing = 1.6.sp
-                                ),
-                                color = Color.White.copy(alpha = 0.72f)
-                            )
-                        }
                         Text(
-                            text = "${telemetry.batteryPercent}% • ${telemetry.batteryTempC.toInt()}°C",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = if (telemetry.charging) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.72f)
+                            text = telemetry.dateText.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                letterSpacing = 1.1.sp,
+                                fontSize = 10.sp
+                            ),
+                            color = atelier.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (telemetry.charging) atelier.accentSecondary else atelier.accent)
                         )
                     }
 
-                    Text(
-                        text = telemetry.timeText,
-                        style = MaterialTheme.typography.displayLarge.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 54.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 2.sp
-                        ),
-                        color = Color.White
-                    )
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = telemetry.timeText,
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 44.sp,
+                                lineHeight = 46.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = (-1.5).sp
+                            ),
+                            color = atelier.inkPrimary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = String.format("%02d", secondsNow),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 13.sp
+                            ),
+                            color = atelier.accent,
+                            modifier = Modifier.padding(bottom = 7.dp)
+                        )
+                    }
 
-                    Text(
-                        text = telemetry.dateText.uppercase(),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = SpaceGroteskFontFamily,
-                            letterSpacing = 1.4.sp
-                        ),
-                        color = Color.White.copy(alpha = 0.78f)
-                    )
+                    HorizontalDivider(thickness = 0.75.dp, color = atelier.hairline)
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "PIN ${telemetry.batteryPercent}%",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.5.sp
+                            ),
+                            color = atelier.inkPrimary
+                        )
+                        Text(
+                            text = "${telemetry.batteryTempC.toInt()}°C · ${telemetry.refreshRateHz}Hz",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.5.sp
+                            ),
+                            color = atelier.inkMuted
+                        )
+                    }
                 }
             }
         }
 
         KiraVisualSkin.MATERIAL_PURE -> {
-            // Pixel At-a-Glance Airy Editorial Clock directly on Wallpaper (auto-contrast!)
+            // WARM ZEN CERAMIC — Kyoto Washi Clock + Traditional Vermilion Hanko Stamp (no heavy box!)
+            val kanjiDay = telemetry.jpDayLabel.take(1).ifBlank { "日" }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(22.dp))
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .testTag("widget_clock_pixel")
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = telemetry.timeText,
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontFamily = CormorantGaramondFontFamily,
+                            fontSize = 78.sp,
+                            lineHeight = 76.sp,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = (-2.6).sp,
+                            shadow = softShadow
+                        ),
+                        color = bareInk
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = telemetry.dateText,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = DmSansFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.2.sp
+                            ),
+                            color = bareSubInk
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(3.dp)
+                                .clip(CircleShape)
+                                .background(atelier.accent)
+                        )
+                        Text(
+                            text = "Pin ${telemetry.batteryPercent}%",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = DmSansFontFamily,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = bareSubInk
+                        )
+                    }
+                }
+
+                // Traditional Kyoto Vermilion Hanko Square Seal
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .rotate(-3f)
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(atelier.accent.copy(alpha = 0.10f))
+                        .border(1.4.dp, atelier.accent, RoundedCornerShape(6.dp))
+                ) {
+                    Text(
+                        text = kanjiDay,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = CormorantGaramondFontFamily,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = atelier.accent
+                    )
+                }
+            }
+        }
+
+        KiraVisualSkin.NIAGARA_FLOW -> {
+            // PURE MONOLITH — Swiss Architectural Split Clock
+            Column(
+                verticalArrangement = Arrangement.Center,
+                modifier = modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .testTag("widget_clock_monolith")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = telemetry.timeText,
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontFamily = SyneFontFamily,
+                            fontSize = 64.sp,
+                            lineHeight = 64.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = (-2.2).sp,
+                            shadow = softShadow
+                        ),
+                        color = bareInk
+                    )
+                    Text(
+                        text = ":${String.format("%02d", secondsNow)}",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 18.sp
+                        ),
+                        color = bareSubInk,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(thickness = 0.75.dp, color = bareInk.copy(alpha = 0.22f))
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = telemetry.dateText.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            letterSpacing = 1.4.sp
+                        ),
+                        color = bareSubInk
+                    )
+                    Text(
+                        text = "${telemetry.batteryPercent}%",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            letterSpacing = 1.0.sp
+                        ),
+                        color = bareInk
+                    )
+                }
+            }
+        }
+
+        else -> {
+            // EDITORIAL DEPTH — Monumental 82sp Magazine Serif Sculpture Floating on Twilight Silk
             Column(
                 verticalArrangement = Arrangement.Center,
                 modifier = modifier
                     .fillMaxSize()
                     .clip(RoundedCornerShape(24.dp))
                     .clickable(onClick = onClick)
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-                    .testTag("widget_clock_pixel")
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .testTag("widget_clock_glass")
             ) {
-                Text(
-                    text = telemetry.dateText,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        shadow = shadow
-                    ),
-                    color = bareInk
-                )
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = telemetry.timeText,
                     style = MaterialTheme.typography.displayLarge.copy(
-                        fontSize = 62.sp,
-                        fontWeight = FontWeight.Normal,
-                        shadow = shadow
+                        fontFamily = CormorantGaramondFontFamily,
+                        fontSize = 84.sp,
+                        lineHeight = 80.sp,
+                        fontWeight = FontWeight.Light,
+                        letterSpacing = (-3.0).sp,
+                        shadow = softShadow
                     ),
                     color = bareInk
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            if (telemetry.charging) {
-                                Icon(Icons.Rounded.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
-                            }
-                            Text(
-                                text = "Pin ${telemetry.batteryPercent}% • ${telemetry.refreshRateHz}Hz",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        else -> {
-            // Liquid Glass (HyperOS / iOS 26) Sculptural Outfit Editorial Clock
-            Column(
-                verticalArrangement = Arrangement.Center,
-                modifier = modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(24.dp))
-                    .clickable(onClick = onClick)
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                    .testTag("widget_clock_glass")
-            ) {
-                Text(
-                    text = telemetry.timeText,
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = OutfitFontFamily,
-                        fontSize = 68.sp,
-                        fontWeight = FontWeight.Light,
-                        letterSpacing = (-2.4).sp,
-                        shadow = shadow
-                    ),
-                    color = bareInk
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         text = telemetry.dateText,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = OutfitFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            shadow = shadow
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = DmSansFontFamily,
+                            fontWeight = FontWeight.Normal,
+                            letterSpacing = 0.4.sp,
+                            shadow = softShadow
                         ),
-                        color = bareInk.copy(alpha = 0.92f)
+                        color = bareSubInk
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(atelier.accent)
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .liquidGlass(RoundedCornerShape(50), baseAlpha = glassOpacity)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         if (telemetry.charging) {
-                            Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(13.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = null,
+                                tint = atelier.accent,
+                                modifier = Modifier.size(13.dp)
+                            )
                         }
                         Text(
                             text = "${telemetry.batteryPercent}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = DmSansFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                shadow = softShadow
+                            ),
+                            color = atelier.accent
                         )
                     }
                 }
@@ -429,7 +686,7 @@ private fun ClockHeroFlagshipWidget(
 }
 
 /**
- * 2. Battery & Device Hardware Ring Widget (2x2) — crisp vector arcs for real Battery %, Temp °C & RAM %.
+ * 2. Horological Precision Battery & Thermal Instrument (2×2)
  */
 @Composable
 private fun BatteryDeviceRingWidget(
@@ -439,18 +696,14 @@ private fun BatteryDeviceRingWidget(
     modifier: Modifier = Modifier
 ) {
     val skin = LocalKiraSkin.current
-    val ink = skinPrimaryInk(skin)
-    val subInk = skinSecondaryInk(skin)
-    val ringColor = when {
-        telemetry.charging -> Color(0xFF34D399)
-        skin == KiraVisualSkin.CYBER_MONO -> NothingCrimson
-        else -> MaterialTheme.colorScheme.primary
-    }
+    val atelier = LocalKiraAtelier.current
+    val pctFraction = (telemetry.batteryPercent / 100f).coerceIn(0.02f, 1f)
+    val activeAccent = if (telemetry.charging) atelier.accentSecondary else atelier.accent
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .skinWidgetSurface(skin, glassOpacity)
+            .atelierSurface(atelier, cornerRadiusDp = atelier.cardRadiusDp, glassOpacity = glassOpacity)
             .clickable(onClick = onClick)
             .padding(14.dp)
             .testTag("widget_battery_ring")
@@ -462,61 +715,122 @@ private fun BatteryDeviceRingWidget(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(84.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .aspectRatio(1f)
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 8.dp.toPx()
-                    val pad = stroke / 2f
-                    val arcSize = Size(size.width - stroke, size.height - stroke)
-                    drawArc(
-                        color = ink.copy(alpha = 0.14f),
-                        startAngle = -90f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = Offset(pad, pad),
-                        size = arcSize,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
-                    drawArc(
-                        color = ringColor,
-                        startAngle = -90f,
-                        sweepAngle = (telemetry.batteryPercent / 100f).coerceIn(0.02f, 1f) * 360f,
-                        useCenter = false,
-                        topLeft = Offset(pad, pad),
-                        size = arcSize,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val radius = size.minDimension / 2f - 4.dp.toPx()
+
+                    if (skin == KiraVisualSkin.CYBER_MONO) {
+                        // Precision 48-tick horological needle gauge
+                        for (i in 0 until 48) {
+                            val angleDeg = 135.0 + (i / 47.0) * 270.0
+                            val rad = angleDeg * PI / 180.0
+                            val isMajor = i % 6 == 0
+                            val filled = (i / 47f) <= pctFraction
+                            val len = if (isMajor) 7.dp.toPx() else 3.5.dp.toPx()
+                            drawLine(
+                                color = when {
+                                    filled && isMajor -> activeAccent
+                                    filled -> atelier.inkPrimary.copy(alpha = 0.85f)
+                                    else -> atelier.inkPrimary.copy(alpha = 0.16f)
+                                },
+                                start = Offset(center.x + ((radius - len) * cos(rad)).toFloat(), center.y + ((radius - len) * sin(rad)).toFloat()),
+                                end = Offset(center.x + (radius * cos(rad)).toFloat(), center.y + (radius * sin(rad)).toFloat()),
+                                strokeWidth = if (isMajor) 1.6.dp.toPx() else 1.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        // Precision indicator needle
+                        val needleRad = (135.0 + pctFraction * 270.0) * PI / 180.0
+                        drawLine(
+                            color = activeAccent,
+                            start = center,
+                            end = Offset(
+                                center.x + ((radius - 10.dp.toPx()) * cos(needleRad)).toFloat(),
+                                center.y + ((radius - 10.dp.toPx()) * sin(needleRad)).toFloat()
+                            ),
+                            strokeWidth = 2.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(color = activeAccent, radius = 3.dp.toPx(), center = center)
+                    } else {
+                        // Delicate sculptural 3.5dp arc + 12 subtle compass markers
+                        val stroke = 3.5.dp.toPx()
+                        val pad = stroke / 2f + 2.dp.toPx()
+                        val arcSize = Size(size.width - pad * 2, size.height - pad * 2)
+                        drawArc(
+                            color = atelier.inkPrimary.copy(alpha = 0.12f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = Offset(pad, pad),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            color = activeAccent,
+                            startAngle = -90f,
+                            sweepAngle = pctFraction * 360f,
+                            useCenter = false,
+                            topLeft = Offset(pad, pad),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                    }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(top = if (skin == KiraVisualSkin.CYBER_MONO) 28.dp else 0.dp)
+                ) {
                     Text(
                         text = "${telemetry.batteryPercent}%",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = if (skin == KiraVisualSkin.CYBER_MONO) JetBrainsMonoFontFamily else OutfitFontFamily,
-                            fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = if (skin == KiraVisualSkin.LIQUID_GLASS || skin == KiraVisualSkin.MATERIAL_PURE) {
+                                CormorantGaramondFontFamily
+                            } else JetBrainsMonoFontFamily,
+                            fontSize = if (skin == KiraVisualSkin.CYBER_MONO) 16.sp else 26.sp,
+                            fontWeight = FontWeight.SemiBold
                         ),
-                        color = ink
+                        color = atelier.inkPrimary
                     )
-                    Text(
-                        text = "${telemetry.batteryTempC.toInt()}°C",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = subInk
-                    )
+                    if (skin != KiraVisualSkin.CYBER_MONO) {
+                        Text(
+                            text = "${telemetry.batteryTempC.toInt()}°C",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = atelier.inkMuted
+                        )
+                    }
                 }
             }
 
-            Text(
-                text = "RAM ${telemetry.ramUsedPercent}% • ${telemetry.refreshRateHz}Hz",
-                style = MaterialTheme.typography.labelSmall,
-                color = subInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "${telemetry.batteryTempC.toInt()}°C",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                    color = atelier.inkSecondary
+                )
+                Text("·", color = atelier.inkMuted)
+                Text(
+                    text = "RAM ${telemetry.ramUsedPercent}%",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                    color = atelier.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
 
 /**
- * 3. Live Media Home Widget (4x1) — real MediaSession album art, playback controls & live scrubber.
+ * 3. Spinning Vinyl Turntable Media Widget (4×1) — custom tactile progress rail, zero stock Slider.
  */
 @Composable
 private fun LiveMediaHomeWidget(
@@ -530,13 +844,8 @@ private fun LiveMediaHomeWidget(
     onOpenAccessSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val skin = LocalKiraSkin.current
-    val ink = skinPrimaryInk(skin)
-    val subInk = skinSecondaryInk(skin)
-
+    val atelier = LocalKiraAtelier.current
     var nowElapsed by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    var isScrubbing by remember(media?.title) { mutableStateOf(false) }
-    var scrubFraction by remember(media?.title) { mutableFloatStateOf(0f) }
 
     LaunchedEffect(media?.isPlaying, media?.positionMs, media?.durationMs, media?.lastUpdateElapsedMs) {
         nowElapsed = SystemClock.elapsedRealtime()
@@ -546,34 +855,46 @@ private fun LiveMediaHomeWidget(
         }
     }
 
+    val spinTransition = rememberInfiniteTransition(label = "vinyl_spin")
+    val vinylAngle by spinTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "vinyl_rotation"
+    )
+
     val durationMs = media?.durationMs ?: 0L
     val liveFraction = if (media != null && durationMs > 0L) {
         (media.estimatedPositionMs(nowElapsed).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
-    val sliderVal = if (isScrubbing) scrubFraction else liveFraction
 
     Column(
         verticalArrangement = Arrangement.Center,
         modifier = modifier
             .fillMaxSize()
-            .skinWidgetSurface(skin, glassOpacity)
+            .atelierSurface(atelier, cornerRadiusDp = atelier.cardRadiusDp, glassOpacity = glassOpacity)
             .clickable(enabled = media == null, onClick = onOpenAccessSettings)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .testTag("widget_live_media")
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
+            // Spinning Circular Vinyl Disc / Album Sleeve
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (skin == KiraVisualSkin.CYBER_MONO) NothingCrimson.copy(alpha = 0.22f)
-                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                    )
+                    .size(42.dp)
+                    .graphicsLayer {
+                        rotationZ = if (media?.isPlaying == true) vinylAngle else 0f
+                    }
+                    .clip(CircleShape)
+                    .background(atelier.surfaceRecessed)
+                    .border(1.dp, atelier.hairlineStrong, CircleShape)
                     .clickable(enabled = !media?.packageName.isNullOrBlank()) {
                         media?.packageName?.let(onOpenMediaApp)
                     }
@@ -586,10 +907,25 @@ private fun LiveMediaHomeWidget(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = atelier.inkSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
+                // Delicate vinyl center spindle hole
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(atelier.surfacePrimary)
+                        .border(1.dp, atelier.accent.copy(alpha = 0.7f), CircleShape)
+                )
             }
-            Spacer(modifier = Modifier.width(10.dp))
+
+            Spacer(modifier = Modifier.width(12.dp))
+
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -598,70 +934,81 @@ private fun LiveMediaHomeWidget(
                     }
             ) {
                 Text(
-                    text = media?.title ?: "Chưa có nhạc đang phát",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = ink,
+                    text = media?.title ?: "Đang tĩnh lặng",
+                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = DmSansFontFamily),
+                    color = atelier.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = media?.artist ?: "Phát Spotify / YouTube hoặc chạm cấp quyền",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = subInk,
+                    text = media?.artist ?: "Phát nhạc hoặc chạm để cấp quyền",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
+                    color = atelier.inkMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onPrev, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Bài trước", tint = ink, modifier = Modifier.size(19.dp))
+
+            IconButton(onClick = onPrev, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Bài trước", tint = atelier.inkSecondary, modifier = Modifier.size(18.dp))
             }
             IconButton(
                 onClick = onPlayPause,
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
-                    .background(ink.copy(alpha = 0.14f))
+                    .background(if (media?.isPlaying == true) atelier.accent else atelier.inkPrimary.copy(alpha = 0.12f))
             ) {
                 Icon(
                     imageVector = if (media?.isPlaying == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = "Phát / Tạm dừng",
-                    tint = ink,
-                    modifier = Modifier.size(19.dp)
+                    tint = if (media?.isPlaying == true) atelier.onAccent else atelier.inkPrimary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Bài tiếp", tint = ink, modifier = Modifier.size(19.dp))
+            IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Bài tiếp", tint = atelier.inkSecondary, modifier = Modifier.size(18.dp))
             }
         }
 
         if (media != null && durationMs > 0L) {
-            Slider(
-                value = sliderVal,
-                onValueChange = { v ->
-                    isScrubbing = true
-                    scrubFraction = v
-                },
-                onValueChangeFinished = {
-                    val target = (scrubFraction * durationMs).toLong()
-                    isScrubbing = false
-                    onSeekTo(target)
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = if (skin == KiraVisualSkin.CYBER_MONO) NothingCrimson else ink,
-                    activeTrackColor = if (skin == KiraVisualSkin.CYBER_MONO) NothingCrimson else ink,
-                    inactiveTrackColor = ink.copy(alpha = 0.18f)
-                ),
+            Spacer(modifier = Modifier.height(6.dp))
+            // Minimal Architectural Hairline Progress Scrubber
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(16.dp)
+                    .height(10.dp)
+                    .pointerInput(durationMs) {
+                        detectTapGestures { offset ->
+                            val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            onSeekTo((frac * durationMs).toLong())
+                        }
+                    }
                     .testTag("widget_live_media_scrubber")
-            )
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val y = size.height / 2f
+                    drawRoundRect(
+                        color = atelier.inkPrimary.copy(alpha = 0.14f),
+                        topLeft = Offset(0f, y - 1.dp.toPx()),
+                        size = Size(size.width, 2.dp.toPx()),
+                        cornerRadius = CornerRadius(2.dp.toPx())
+                    )
+                    val activeW = (size.width * liveFraction).coerceAtLeast(3.dp.toPx())
+                    drawRoundRect(
+                        color = atelier.accent,
+                        topLeft = Offset(0f, y - 1.2.dp.toPx()),
+                        size = Size(activeW, 2.4.dp.toPx()),
+                        cornerRadius = CornerRadius(2.dp.toPx())
+                    )
+                }
+            }
         }
     }
 }
 
 /**
- * 4. Cloud Quick Notes Home Widget (4x2) — interactive checklist directly on the Home Screen!
+ * 4. Editorial Memo / Washi Quick Notes Widget (4×2)
  */
 @Composable
 private fun QuickNotesHomeWidget(
@@ -670,16 +1017,14 @@ private fun QuickNotesHomeWidget(
     onToggleNote: (QuickNote) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val skin = LocalKiraSkin.current
-    val ink = skinPrimaryInk(skin)
-    val subInk = skinSecondaryInk(skin)
+    val atelier = LocalKiraAtelier.current
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .fillMaxSize()
-            .skinWidgetSurface(skin, glassOpacity)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .atelierSurface(atelier, cornerRadiusDp = atelier.cardRadiusDp, glassOpacity = glassOpacity)
+            .padding(horizontal = 18.dp, vertical = 14.dp)
             .testTag("widget_quick_notes")
     ) {
         Row(
@@ -688,19 +1033,24 @@ private fun QuickNotesHomeWidget(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = if (skin == KiraVisualSkin.CYBER_MONO) "GHI CHÚ // ĐÁM MÂY" else "Ghi chú nhanh",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = if (skin == KiraVisualSkin.CYBER_MONO) JetBrainsMonoFontFamily else OutfitFontFamily,
+                text = "Ghi chú",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = if (atelier.skin == KiraVisualSkin.LIQUID_GLASS || atelier.skin == KiraVisualSkin.MATERIAL_PURE) {
+                        CormorantGaramondFontFamily
+                    } else DmSansFontFamily,
+                    fontSize = if (atelier.skin == KiraVisualSkin.LIQUID_GLASS || atelier.skin == KiraVisualSkin.MATERIAL_PURE) 18.sp else 13.5.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
-                color = ink
+                color = atelier.inkPrimary
             )
             Text(
-                text = "${notes.count { !it.completed }} việc",
+                text = "${notes.count { !it.completed }} đang mở",
                 style = MaterialTheme.typography.labelSmall,
-                color = subInk
+                color = atelier.inkMuted
             )
         }
+
+        HorizontalDivider(thickness = 0.75.dp, color = atelier.hairline)
 
         if (notes.isEmpty()) {
             Box(
@@ -708,9 +1058,9 @@ private fun QuickNotesHomeWidget(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = "Vuốt sang Kệ thông minh bên trái để thêm ghi chú đồng bộ Google.",
+                    text = "Vuốt sang Kệ bên trái để thêm ghi chú đồng bộ.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = subInk
+                    color = atelier.inkMuted
                 )
             }
         } else {
@@ -719,23 +1069,39 @@ private fun QuickNotesHomeWidget(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable { onToggleNote(note) }
-                        .padding(vertical = 3.dp)
+                        .padding(vertical = 2.dp)
                 ) {
-                    Icon(
-                        imageVector = if (note.completed) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                        contentDescription = null,
-                        tint = if (note.completed) Color(0xFF34D399) else subInk,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(if (note.completed) atelier.accent else Color.Transparent)
+                            .border(
+                                width = 1.2.dp,
+                                color = if (note.completed) atelier.accent else atelier.inkMuted,
+                                shape = CircleShape
+                            )
+                    ) {
+                        if (note.completed) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(atelier.onAccent)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = note.content,
                         style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = DmSansFontFamily,
                             textDecoration = if (note.completed) TextDecoration.LineThrough else TextDecoration.None
                         ),
-                        color = if (note.completed) subInk else ink,
+                        color = if (note.completed) atelier.inkMuted else atelier.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -746,7 +1112,7 @@ private fun QuickNotesHomeWidget(
 }
 
 /**
- * 5. Game Quick Strip Widget (4x1) — 3 recent games + real thermal readout + 1-tap Game Space.
+ * 5. Minimalist Game Performance Strip (4×1)
  */
 @Composable
 private fun GameQuickStripWidget(
@@ -761,45 +1127,45 @@ private fun GameQuickStripWidget(
     onOpenGameSpace: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val skin = LocalKiraSkin.current
-    val ink = skinPrimaryInk(skin)
-    val subInk = skinSecondaryInk(skin)
+    val atelier = LocalKiraAtelier.current
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
             .fillMaxSize()
-            .skinWidgetSurface(skin, glassOpacity)
+            .atelierSurface(atelier, cornerRadiusDp = atelier.cardRadiusDp, glassOpacity = glassOpacity)
             .clickable(onClick = onOpenGameSpace)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("widget_game_strip")
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(NothingCrimson.copy(alpha = 0.20f))
-            ) {
-                Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = NothingCrimson, modifier = Modifier.size(20.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(atelier.accent)
+                )
+                Text(
+                    text = "Game Space",
+                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = DmSansFontFamily),
+                    color = atelier.inkPrimary
+                )
             }
-            Column {
-                Text("Game Space", style = MaterialTheme.typography.labelLarge, color = ink)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Icon(Icons.Rounded.Thermostat, contentDescription = null, tint = NothingCrimson, modifier = Modifier.size(12.dp))
-                    Text("${telemetry.batteryTempC.toInt()}°C • ${telemetry.refreshRateHz}Hz", style = MaterialTheme.typography.labelSmall, color = subInk)
-                }
-            }
+            Text(
+                text = "${telemetry.batteryTempC.toInt()}°C · ${telemetry.refreshRateHz}Hz",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                color = atelier.inkMuted
+            )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             games.take(3).forEach { game ->
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
                         .clickable { onLaunchGame(game) }
                 ) {
                     KiraAppIconGraphic(
@@ -808,7 +1174,7 @@ private fun GameQuickStripWidget(
                         iconPackPkg = iconPackPkg,
                         monochrome = monochromeIcons,
                         iconShape = iconShape,
-                        size = 40.dp
+                        size = 38.dp
                     )
                 }
             }

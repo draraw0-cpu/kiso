@@ -105,6 +105,8 @@ fun KiraSmartShelfPage(
     ) {
         // Header
         item(key = "shelf_header") {
+            val atelier = com.example.ui.theme.LocalKiraAtelier.current
+            val headerInk = if (atelier.isLightPalette) Color(0xFF1F1C18) else Color(0xFFFAF8F4)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -114,13 +116,13 @@ fun KiraSmartShelfPage(
                     Text(
                         text = "Kệ thông minh",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White,
+                        color = headerInk,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = "${telemetry.dateText} • RAM trống ${telemetry.ramAvailableGb} GB",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.78f)
+                        color = headerInk.copy(alpha = 0.72f)
                     )
                 }
 
@@ -128,10 +130,10 @@ fun KiraSmartShelfPage(
                     if (hostedWidgets.isNotEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = if (editWidgetsMode) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.36f),
+                            color = if (editWidgetsMode) atelier.accent else atelier.surfacePrimary.copy(alpha = 0.78f),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(50))
+                                .border(0.85.dp, atelier.hairlineStrong, RoundedCornerShape(50))
                                 .clickable { editWidgetsMode = !editWidgetsMode }
                                 .testTag("shelf_toggle_edit_widgets")
                         ) {
@@ -142,14 +144,14 @@ fun KiraSmartShelfPage(
                                 Icon(
                                     imageVector = Icons.Rounded.Edit,
                                     contentDescription = "Sửa cỡ widget",
-                                    tint = if (editWidgetsMode) MaterialTheme.colorScheme.onPrimary else Color.White,
+                                    tint = if (editWidgetsMode) atelier.onAccent else atelier.inkPrimary,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = if (editWidgetsMode) "Xong" else "Sửa",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (editWidgetsMode) MaterialTheme.colorScheme.onPrimary else Color.White
+                                    color = if (editWidgetsMode) atelier.onAccent else atelier.inkPrimary
                                 )
                             }
                         }

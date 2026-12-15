@@ -11,29 +11,28 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Liquid Glass 2.0 optical surface modifier.
- * Combines a luminous top-to-bottom glass sheen, translucent dark depth layer,
- * and diagonal specular hairline rim border — smooth at 120Hz across all Android versions.
+ * Refined Optical Refraction Glass modifier (used as luminous fallback across overlays).
+ * Replaces muddy dark-black glass with warm-specular multi-layer optical refraction.
  */
 fun Modifier.liquidGlass(
     shape: Shape,
     baseAlpha: Float = 0.34f,
-    tint: Color = Color.Black,
-    borderWidth: Dp = 1.dp
+    tint: Color = Color(0xFF131B2B),
+    borderWidth: Dp = 0.85.dp
 ): Modifier {
-    val safeAlpha = baseAlpha.coerceIn(0.14f, 0.78f)
+    val safeAlpha = baseAlpha.coerceIn(0.18f, 0.78f)
     return this
         .clip(shape)
         .background(
             Brush.verticalGradient(
-                0.0f to tint.copy(alpha = (safeAlpha * 0.85f).coerceIn(0.10f, 0.72f)),
-                1.0f to tint.copy(alpha = (safeAlpha * 1.15f).coerceIn(0.18f, 0.84f))
+                0.0f to tint.copy(alpha = (safeAlpha * 0.90f).coerceIn(0.14f, 0.74f)),
+                1.0f to tint.copy(alpha = (safeAlpha * 1.12f).coerceIn(0.22f, 0.84f))
             )
         )
         .background(
             Brush.verticalGradient(
-                0.0f to Color.White.copy(alpha = 0.14f),
-                0.45f to Color.White.copy(alpha = 0.03f),
+                0.0f to Color(0xFFFFF8EE).copy(alpha = 0.16f),
+                0.38f to Color(0xFFFFF8EE).copy(alpha = 0.03f),
                 1.0f to Color.Transparent
             )
         )
@@ -41,9 +40,9 @@ fun Modifier.liquidGlass(
             width = borderWidth,
             brush = Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.38f),
-                    Color.White.copy(alpha = 0.10f),
-                    Color.White.copy(alpha = 0.24f)
+                    Color(0xFFFFF8EE).copy(alpha = 0.40f),
+                    Color(0xFFFFF8EE).copy(alpha = 0.09f),
+                    Color(0xFFE6C79C).copy(alpha = 0.22f)
                 )
             ),
             shape = shape

@@ -95,18 +95,20 @@ fun KiraFlowOneHandPage(
         }
     }
 
-    val primaryInk = if (supportsDarkText) Color(0xFF0F172A) else Color.White
-    val textShadow = if (supportsDarkText) {
+    val atelier = com.example.ui.theme.LocalKiraAtelier.current
+    val primaryInk = if (atelier.isLightPalette || supportsDarkText) Color(0xFF1A1714) else Color(0xFFFAF8F4)
+    val subInk = primaryInk.copy(alpha = 0.62f)
+    val textShadow = if (atelier.isLightPalette || supportsDarkText) {
         Shadow(
-            color = Color.White.copy(alpha = 0.65f),
+            color = Color(0xFFFFFCF7).copy(alpha = 0.45f),
             offset = Offset(0f, 1f),
-            blurRadius = 5f
+            blurRadius = 4f
         )
     } else {
         Shadow(
-            color = Color.Black.copy(alpha = 0.60f),
+            color = Color.Black.copy(alpha = 0.50f),
             offset = Offset(0f, 1.5f),
-            blurRadius = 6f
+            blurRadius = 8f
         )
     }
 
@@ -121,42 +123,73 @@ fun KiraFlowOneHandPage(
                     }
                 )
             }
-            .padding(start = 24.dp, end = 6.dp, top = 16.dp)
+            .padding(start = 26.dp, end = 8.dp, top = 20.dp)
             .testTag("kira_flow_one_hand_page")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(end = 34.dp)
+                .padding(end = 36.dp)
         ) {
             Text(
                 text = telemetry.timeText,
                 style = MaterialTheme.typography.displayLarge.copy(
-                    fontSize = 56.sp,
-                    fontWeight = FontWeight.Light,
+                    fontFamily = com.example.ui.theme.SyneFontFamily,
+                    fontSize = 64.sp,
+                    lineHeight = 64.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = (-2.2).sp,
                     shadow = textShadow
                 ),
                 color = primaryInk
             )
-            Text(
-                text = "${telemetry.dateText}  •  ${telemetry.batteryPercent}%",
-                style = MaterialTheme.typography.titleSmall.copy(shadow = textShadow),
-                color = primaryInk.copy(alpha = 0.85f)
+            Spacer(modifier = Modifier.height(10.dp))
+            androidx.compose.material3.HorizontalDivider(
+                thickness = 0.75.dp,
+                color = primaryInk.copy(alpha = 0.22f)
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = telemetry.dateText.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = com.example.ui.theme.JetBrainsMonoFontFamily,
+                        letterSpacing = 1.4.sp,
+                        shadow = textShadow
+                    ),
+                    color = subInk
+                )
+                Text(
+                    text = "${telemetry.batteryPercent}%",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = com.example.ui.theme.JetBrainsMonoFontFamily,
+                        letterSpacing = 1.0.sp,
+                        shadow = textShadow
+                    ),
+                    color = primaryInk
+                )
+            }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
             if (activeLetter != "★") {
                 Text(
-                    text = "Chữ $activeLetter",
-                    style = MaterialTheme.typography.labelLarge.copy(shadow = textShadow),
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    text = activeLetter,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = com.example.ui.theme.SyneFontFamily,
+                        shadow = textShadow
+                    ),
+                    color = atelier.accentSecondary,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
             }
 
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 16.dp),
                 modifier = Modifier.weight(1f)
             ) {

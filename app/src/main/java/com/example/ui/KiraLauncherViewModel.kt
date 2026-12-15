@@ -400,7 +400,7 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
             iconScale = starter.iconScale,
             showLabels = starter.showLabels,
             glassBlurAlpha = starter.glassBlurAlpha,
-            wallpaperId = starter.wallpaperId,
+            wallpaperId = "atelier_editorial",
             mascotEnabled = false
         )
     }
@@ -983,6 +983,7 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
     // ---- Kira 6.0 Visual Skins & Free-Cell Grid Management ----
 
     fun setVisualSkin(skin: KiraVisualSkin) {
+        val pairedWallpaper = com.example.ui.theme.atelierSpecFor(skin).defaultWallpaperId
         viewModelScope.launch {
             localPrefs.setVisualSkin(skin)
             val targetMode = if (skin == KiraVisualSkin.NIAGARA_FLOW) {
@@ -992,12 +993,16 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
             }
             localPrefs.setHomeLayoutMode(targetMode)
         }
+        val currentWp = _config.value.wallpaperId
+        if (currentWp != "custom") {
+            setWallpaperId(pairedWallpaper)
+        }
         when (skin) {
-            KiraVisualSkin.MATERIAL_PURE -> setUseDynamicColor(true)
-            KiraVisualSkin.CYBER_MONO -> setDarkMode(DarkModeOption.DARK)
+            KiraVisualSkin.MATERIAL_PURE -> setDarkMode(DarkModeOption.LIGHT)
+            KiraVisualSkin.CYBER_MONO, KiraVisualSkin.NIAGARA_FLOW -> setDarkMode(DarkModeOption.DARK)
             else -> Unit
         }
-        showBanner("Đã chuyển sang phong cách ${skin.displayName}")
+        showBanner("Đã chuyển sang ${skin.displayName}")
     }
 
     fun setShowHomeSearchPill(show: Boolean) {
@@ -1012,7 +1017,7 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
             apps.filterNot { it.packageName in dockSet }.take(cols * 2).map { it.packageName }
         }
         val seeded = mutableListOf<HomeGridSlot>()
-        // Row 0..1: Flagship Skin-Adaptive Clock Hero Widget (leaves rows 2..3 open as wallpaper breathing room!)
+        // Page 1 — Row 0..1: Atelier Sculptural Clock Hero (Rows 2..3 stay open for curated art breathing room!)
         seeded.add(
             HomeGridSlot(
                 id = "widget_clock_hero",
@@ -1025,25 +1030,72 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
                 refId = BuiltInWidgetType.CLOCK_HERO.name
             )
         )
-        // Row 4..5: Thumb-friendly bottom two rows for quick-reach apps
-        val appSlice = pinned.take(cols * 2)
-        appSlice.forEachIndexed { idx, pkg ->
-            val r = 4 + (idx / cols)
-            val c = idx % cols
-            if (r < 6) {
-                seeded.add(
-                    HomeGridSlot(
-                        id = "app_$pkg",
-                        page = 1,
-                        col = c,
-                        row = r,
-                        colSpan = 1,
-                        rowSpan = 1,
-                        kind = HomeSlotKind.APP,
-                        refId = pkg
-                    )
+        // Page 1 — Row 4: Tactile Hardware Switchboard (4x1)
+        seeded.add(
+            HomeGridSlot(
+                id = "widget_quick_toggles",
+                page = 1,
+                col = 0,
+                row = 4,
+                colSpan = cols,
+                rowSpan = 1,
+                kind = HomeSlotKind.WIDGET,
+                refId = BuiltInWidgetType.QUICK_TOGGLES.name
+            )
+        )
+        // Page 1 — Row 5: Single uncluttered row of thumb-reach essentials
+        pinned.take(cols).forEachIndexed { idx, pkg ->
+            seeded.add(
+                HomeGridSlot(
+                    id = "app_$pkg",
+                    page = 1,
+                    col = idx,
+                    row = 5,
+                    colSpan = 1,
+                    rowSpan = 1,
+                    kind = HomeSlotKind.APP,
+                    refId = pkg
                 )
-            }
+            )
+        }
+        // Page 2 — Atelier Instruments Page (Horological Battery Gauge + Vinyl Media Player)
+        seeded.add(
+            HomeGridSlot(
+                id = "widget_battery_ring",
+                page = 2,
+                col = 0,
+                row = 0,
+                colSpan = 2,
+                rowSpan = 2,
+                kind = HomeSlotKind.WIDGET,
+                refId = BuiltInWidgetType.BATTERY_RING.name
+            )
+        )
+        seeded.add(
+            HomeGridSlot(
+                id = "widget_live_media",
+                page = 2,
+                col = 0,
+                row = 3,
+                colSpan = cols,
+                rowSpan = 1,
+                kind = HomeSlotKind.WIDGET,
+                refId = BuiltInWidgetType.LIVE_MEDIA.name
+            )
+        )
+        pinned.drop(cols).take(cols).forEachIndexed { idx, pkg ->
+            seeded.add(
+                HomeGridSlot(
+                    id = "app_p2_$pkg",
+                    page = 2,
+                    col = idx,
+                    row = 5,
+                    colSpan = 1,
+                    rowSpan = 1,
+                    kind = HomeSlotKind.APP,
+                    refId = pkg
+                )
+            )
         }
         persistGridSlots(seeded)
     }

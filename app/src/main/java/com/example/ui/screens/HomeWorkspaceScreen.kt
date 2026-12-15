@@ -88,6 +88,7 @@ import com.example.ui.components.LiveMediaCapsule
 import com.example.ui.components.liquidGlass
 import com.example.ui.theme.LocalKiraSkin
 import com.example.ui.theme.LocalWallpaperContrast
+import com.example.ui.theme.atelierSurface
 import kotlin.math.roundToInt
 
 /**
@@ -416,16 +417,22 @@ fun HomeWorkspaceScreen(
                 }
             }
 
-            // Minimal Page Indicator Dots (auto-contrast; tap opens Page Manager)
-            val dotActiveColor = if (contrast.supportsDarkText) {
-                Color(0xFF0F172A).copy(alpha = 0.88f)
+            val atelier = com.example.ui.theme.LocalKiraAtelier.current
+            val darkWallpaperInk = com.example.ui.theme.effectiveSupportsDarkWallpaperInk(
+                wallpaperId = config.wallpaperId,
+                skin = skin,
+                systemContrast = contrast
+            )
+            // Minimal Page Indicator Dots (wallpaper-polarity aware; tap opens Page Manager)
+            val dotActiveColor = if (darkWallpaperInk) {
+                Color(0xFF1A1714).copy(alpha = 0.88f)
             } else {
-                Color.White.copy(alpha = 0.94f)
+                Color(0xFFFAF8F4).copy(alpha = 0.94f)
             }
-            val dotInactiveColor = if (contrast.supportsDarkText) {
-                Color(0xFF0F172A).copy(alpha = 0.28f)
+            val dotInactiveColor = if (darkWallpaperInk) {
+                Color(0xFF1A1714).copy(alpha = 0.24f)
             } else {
-                Color.White.copy(alpha = 0.36f)
+                Color(0xFFFAF8F4).copy(alpha = 0.30f)
             }
 
             Row(
@@ -441,15 +448,15 @@ fun HomeWorkspaceScreen(
                     val selected = pagerState.currentPage == idx
                     Box(
                         modifier = Modifier
-                            .height(5.dp)
-                            .width(if (selected) 18.dp else 5.dp)
+                            .height(4.dp)
+                            .width(if (selected) 20.dp else 4.dp)
                             .clip(CircleShape)
                             .background(if (selected) dotActiveColor else dotInactiveColor)
                     )
                 }
             }
 
-            // Zero-Clutter Bottom Area: Skin-Adapted Floating Dock + Optional Minimal 1-Line Search/AI Pill
+            // Refined Bottom Deck: Atelier-Native Floating Dock + Understated Search Whisper
             AnimatedVisibility(
                 visible = pagerState.currentPage != 0 && !isEditMode,
                 enter = fadeIn(),
@@ -460,29 +467,20 @@ fun HomeWorkspaceScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
+                        .padding(horizontal = 20.dp)
                         .padding(bottom = 10.dp)
                 ) {
                     if (dockApps.isNotEmpty() && !isNiagaraMode) {
-                        val dockShape = RoundedCornerShape(30.dp)
-                        val dockSurfaceModifier = when (skin) {
-                            KiraVisualSkin.MATERIAL_PURE -> Modifier
-                                .clip(dockShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), dockShape)
-                            KiraVisualSkin.CYBER_MONO -> Modifier
-                                .clip(dockShape)
-                                .background(Color(0xFF0A0C10).copy(alpha = 0.92f))
-                                .border(1.dp, Color.White.copy(alpha = 0.22f), dockShape)
-                            else -> Modifier.liquidGlass(shape = dockShape, baseAlpha = glassOpacity)
-                        }
-
                         Row(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(dockSurfaceModifier)
+                                .atelierSurface(
+                                    spec = atelier,
+                                    cornerRadiusDp = atelier.dockRadiusDp,
+                                    glassOpacity = glassOpacity
+                                )
                                 .padding(horizontal = 10.dp, vertical = 10.dp)
                                 .testTag("home_floating_dock")
                         ) {
@@ -497,7 +495,7 @@ fun HomeWorkspaceScreen(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(54.dp)
-                                        .clip(RoundedCornerShape(18.dp))
+                                        .clip(RoundedCornerShape(16.dp))
                                         .onGloballyPositioned { coords ->
                                             val b = coords.boundsInWindow()
                                             dockRect = Rect(
@@ -545,7 +543,7 @@ fun HomeWorkspaceScreen(
                                         iconPackPkg = iconPackPkg,
                                         monochrome = monochromeIcons,
                                         iconShape = iconShape,
-                                        size = 48.dp,
+                                        size = 46.dp,
                                         badgeCount = badge,
                                         isLocked = locked
                                     )
@@ -554,10 +552,10 @@ fun HomeWorkspaceScreen(
                                             modifier = Modifier
                                                 .align(Alignment.TopCenter)
                                                 .padding(top = 1.dp)
-                                                .width(12.dp)
+                                                .width(10.dp)
                                                 .height(2.dp)
                                                 .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.65f))
+                                                .background(atelier.accent.copy(alpha = 0.78f))
                                         )
                                     }
                                 }
@@ -566,35 +564,16 @@ fun HomeWorkspaceScreen(
                     }
 
                     if (showHomeSearchPill) {
-                        val searchShape = RoundedCornerShape(50)
-                        val pillModifier = when (skin) {
-                            KiraVisualSkin.MATERIAL_PURE -> Modifier
-                                .clip(searchShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), searchShape)
-                            KiraVisualSkin.CYBER_MONO -> Modifier
-                                .clip(searchShape)
-                                .background(Color(0xFF0A0C10).copy(alpha = 0.92f))
-                                .border(1.dp, Color.White.copy(alpha = 0.24f), searchShape)
-                            else -> Modifier.liquidGlass(shape = searchShape, baseAlpha = (glassOpacity + 0.04f).coerceAtMost(0.68f))
-                        }
-                        val pillInk = if (skin == KiraVisualSkin.MATERIAL_PURE) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            Color.White
-                        }
-                        val sparkColor = when (skin) {
-                            KiraVisualSkin.CYBER_MONO -> Color(0xFFFF2E54)
-                            KiraVisualSkin.MATERIAL_PURE -> MaterialTheme.colorScheme.primary
-                            else -> Color(0xFFA5F3FC)
-                        }
-
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
-                                .then(pillModifier)
+                                .height(46.dp)
+                                .atelierSurface(
+                                    spec = atelier,
+                                    cornerRadiusDp = atelier.pillRadiusDp,
+                                    glassOpacity = (glassOpacity + 0.04f).coerceAtMost(0.72f)
+                                )
                                 .clickable(onClick = onOpenSpotlight)
                                 .padding(horizontal = 16.dp)
                                 .testTag("home_search_pill")
@@ -602,21 +581,21 @@ fun HomeWorkspaceScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = "Tìm kiếm",
-                                tint = pillInk.copy(alpha = 0.85f),
-                                modifier = Modifier.size(19.dp)
+                                tint = atelier.inkSecondary,
+                                modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Tìm kiếm hoặc hỏi Kira AI…",
+                                text = "Tìm ứng dụng hoặc hỏi Kira…",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = pillInk.copy(alpha = 0.72f),
+                                color = atelier.inkMuted,
                                 modifier = Modifier.weight(1f)
                             )
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = "Kira AI",
-                                tint = sparkColor,
-                                modifier = Modifier.size(18.dp)
+                                tint = atelier.accent,
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }

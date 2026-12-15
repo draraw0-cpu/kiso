@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -56,16 +57,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.BuiltInWidgetType
 import com.example.model.KiraVisualSkin
+import com.example.ui.theme.DmSansFontFamily
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalKiraAtelier
+import com.example.ui.theme.atelierSpecFor
+import com.example.ui.theme.atelierSurface
 
 /**
- * Kira OS Launcher 6.0 — Long-Press Empty Wallpaper Edit Bar & Built-In Flagship Widget Gallery.
- * Replaces cluttered permanent home screen buttons with a native HyperOS/iOS-grade bottom editor bar.
+ * Kira Atelier 7.0 — Long-Press Home Atelier Edit Console & Instrument Gallery.
+ * Adapts surface material, ink polarity, and corner radii seamlessly to all 4 Atelier Modes.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,19 +94,26 @@ fun HomeEditOverlay(
 ) {
     BackHandler { onDismiss() }
 
+    val atelier = LocalKiraAtelier.current
+    val haptic = LocalHapticFeedback.current
     var showWidgetGallery by remember { mutableStateOf(false) }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
-            .liquidGlass(RoundedCornerShape(30.dp), baseAlpha = (glassOpacity + 0.24f).coerceAtMost(0.80f))
-            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .atelierSurface(
+                spec = atelier,
+                cornerRadiusDp = atelier.dockRadiusDp,
+                glassOpacity = (glassOpacity + 0.22f).coerceAtMost(0.84f),
+                elevated = true
+            )
+            .padding(horizontal = 16.dp, vertical = 15.dp)
             .testTag("home_edit_bar")
     ) {
-        // Header + Done button
+        // Header + Done pill
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -105,90 +121,100 @@ fun HomeEditOverlay(
         ) {
             Column {
                 Text(
-                    text = "Chỉnh sửa Màn hình chính",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = "Kira Atelier",
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White
+                    color = atelier.inkPrimary
                 )
                 Text(
-                    text = "Nhấn giữ kéo ô bất kỳ • Đổi Skin tức thì",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.72f)
+                    text = "Chuyển chế độ tức thì · Kéo giữ để di chuyển",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = DmSansFontFamily),
+                    color = atelier.inkMuted
                 )
             }
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primary,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
+                    .clip(RoundedCornerShape(atelier.pillRadiusDp.dp))
+                    .background(atelier.accent)
                     .clickable(onClick = onDismiss)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
                     .testTag("home_edit_done_btn")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "Xong",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(16.dp)
+                        tint = atelier.onAccent,
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = "Xong",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = DmSansFontFamily),
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = atelier.onAccent
                     )
                 }
             }
         }
 
-        // Instant 4-Skin Flagship Switcher Strip
+        // Instant 4-Soul Atelier Mode Switcher
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(vertical = 2.dp)
         ) {
-            items(KiraVisualSkin.entries, key = { it.name }) { skin ->
+            val ordered = listOf(
+                KiraVisualSkin.CYBER_MONO,
+                KiraVisualSkin.LIQUID_GLASS,
+                KiraVisualSkin.MATERIAL_PURE,
+                KiraVisualSkin.NIAGARA_FLOW
+            )
+            items(ordered, key = { it.name }) { skin ->
+                val modeSpec = atelierSpecFor(skin)
                 val selected = skin == currentSkin
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(atelier.pillRadiusDp.dp))
                         .background(
-                            if (selected) Color.White
-                            else Color.White.copy(alpha = 0.14f)
+                            if (selected) atelier.inkPrimary
+                            else atelier.inkPrimary.copy(alpha = 0.07f)
                         )
                         .border(
-                            width = 1.dp,
-                            color = if (selected) Color.White else Color.White.copy(alpha = 0.22f),
-                            shape = RoundedCornerShape(50)
+                            width = 0.85.dp,
+                            color = if (selected) atelier.inkPrimary else atelier.hairline,
+                            shape = RoundedCornerShape(atelier.pillRadiusDp.dp)
                         )
-                        .clickable { onSelectSkin(skin) }
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectSkin(skin)
+                        }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .testTag("edit_skin_${skin.name}")
                 ) {
-                    if (selected) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = Color(0xFF0F172A),
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(modeSpec.accent)
+                    )
                     Text(
                         text = skin.displayName,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = DmSansFontFamily),
                         fontWeight = FontWeight.SemiBold,
-                        color = if (selected) Color(0xFF0F172A) else Color.White
+                        color = if (selected) atelier.canvasBg else atelier.inkPrimary
                     )
                 }
             }
         }
 
-        // 5 Clean OS Action Buttons (48dp+ height)
+        HorizontalDivider(thickness = 0.75.dp, color = atelier.hairline)
+
+        // 5 Architectural Action Keys
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth()
@@ -232,7 +258,7 @@ fun HomeEditOverlay(
             )
             EditActionTile(
                 icon = Icons.Rounded.Tune,
-                label = "Cài đặt",
+                label = "Studio",
                 onClick = {
                     onDismiss()
                     onOpenStudio()
@@ -243,118 +269,110 @@ fun HomeEditOverlay(
         }
     }
 
-    // Built-In Flagship Widget Gallery + System Widgets Bottom Sheet
+    // Bespoke Instrument & Widget Gallery Sheet
     if (showWidgetGallery) {
         ModalBottomSheet(
             onDismissRequest = { showWidgetGallery = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            containerColor = atelier.surfacePrimary,
+            contentColor = atelier.inkPrimary
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 22.dp)
                     .padding(bottom = 28.dp)
             ) {
                 Text(
-                    text = "Kho Widget Kira 6.5",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    text = "Kho Vật thể Atelier 7.0",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = atelier.inkPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Chạm để thêm trực tiếp lên lưới tự do (tự thích ứng theo Skin ${currentSkin.displayName}).",
+                    text = "Chạm để đặt lên lưới tự do — tự thích ứng theo ${currentSkin.displayName}.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = atelier.inkSecondary
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(BuiltInWidgetType.entries, key = { it.name }) { widgetType ->
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(atelier.cardRadiusDp.dp))
+                                .background(atelier.surfaceElevated)
+                                .border(0.85.dp, atelier.hairline, RoundedCornerShape(atelier.cardRadiusDp.dp))
                                 .clickable {
                                     onAddBuiltInWidget(widgetType)
                                     showWidgetGallery = false
                                 }
+                                .padding(horizontal = 14.dp, vertical = 14.dp)
                                 .testTag("gallery_add_${widgetType.name}")
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape((atelier.cardRadiusDp - 8).coerceAtLeast(10).dp))
+                                    .background(atelier.accent.copy(alpha = 0.14f))
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                Icon(
+                                    imageVector = iconForBuiltInWidget(widgetType),
+                                    contentDescription = null,
+                                    tint = atelier.accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = iconForBuiltInWidget(widgetType),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = widgetType.displayName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                        ) {
-                                            Text(
-                                                text = "${widgetType.defaultColSpan}×${widgetType.defaultRowSpan}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = widgetType.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
+                                        text = widgetType.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = atelier.inkPrimary,
+                                        maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = "Thêm Widget",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(18.dp)
+                                    Text(
+                                        text = "${widgetType.defaultColSpan}×${widgetType.defaultRowSpan}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 10.sp
+                                        ),
+                                        color = atelier.accent
                                     )
                                 }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = widgetType.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = atelier.inkSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(atelier.accent)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Thêm Widget",
+                                    tint = atelier.onAccent,
+                                    modifier = Modifier.size(17.dp)
+                                )
                             }
                         }
                     }
@@ -408,28 +426,34 @@ private fun EditActionTile(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
+    val atelier = LocalKiraAtelier.current
+    val tileRadius = (atelier.cardRadiusDp - 6).coerceIn(10, 18).dp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = modifier
-            .height(58.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.14f))
+            .height(56.dp)
+            .clip(RoundedCornerShape(tileRadius))
+            .background(atelier.inkPrimary.copy(alpha = 0.06f))
+            .border(0.75.dp, atelier.hairline, RoundedCornerShape(tileRadius))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .padding(horizontal = 4.dp, vertical = 6.dp)
             .testTag(testTag)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = Color.White,
-            modifier = Modifier.size(20.dp)
+            tint = atelier.inkPrimary,
+            modifier = Modifier.size(19.dp)
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = DmSansFontFamily,
+                fontSize = 10.5.sp
+            ),
+            color = atelier.inkSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

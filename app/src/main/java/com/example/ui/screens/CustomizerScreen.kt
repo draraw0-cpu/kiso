@@ -52,7 +52,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwipeUp
 import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.ViewSidebar
+import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -102,6 +102,7 @@ import com.example.model.LauncherConfig
 import com.example.ui.components.KiraAppIconGraphic
 import com.example.ui.components.WallpaperBackdrop
 import com.example.ui.components.liquidGlass
+import com.example.ui.theme.atelierSurface
 import com.example.ui.theme.shapeForIconStyle
 import kotlin.math.roundToInt
 
@@ -239,7 +240,7 @@ fun CustomizerScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Kira OS Launcher 6.5 Ultimate • ${visualSkin.displayName}",
+                            text = "Kira Atelier 7.0 • ${visualSkin.displayName}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -247,16 +248,22 @@ fun CustomizerScreen(
                 }
             }
 
-            // Live Interactive Mini Home Preview Card (reflects Liquid Glass opacity live!)
+            // Live Interactive Mini Atelier Home Preview
             item(key = "studio_preview") {
-                val previewShape = RoundedCornerShape(28.dp)
+                val atelier = com.example.ui.theme.LocalKiraAtelier.current
+                val previewShape = RoundedCornerShape(atelier.cardRadiusDp.dp)
+                val darkInk = com.example.ui.theme.effectiveSupportsDarkWallpaperInk(
+                    wallpaperId = config.wallpaperId,
+                    skin = visualSkin,
+                    systemContrast = com.example.ui.theme.LocalWallpaperContrast.current
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(176.dp)
+                        .height(184.dp)
                         .clip(previewShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), previewShape)
+                        .background(atelier.canvasBg)
+                        .border(0.85.dp, atelier.hairlineStrong, previewShape)
                 ) {
                     WallpaperBackdrop(
                         wallpaperId = config.wallpaperId,
@@ -275,18 +282,18 @@ fun CustomizerScreen(
                         ) {
                             Text(
                                 text = "09:41",
-                                style = MaterialTheme.typography.headlineLarge,
+                                style = MaterialTheme.typography.displaySmall,
                                 fontWeight = FontWeight.Light,
-                                color = Color.White
+                                color = if (darkInk) Color(0xFF1A1714) else Color(0xFFFAF8F4)
                             )
                             Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color.Black.copy(alpha = 0.38f)
+                                shape = RoundedCornerShape(atelier.pillRadiusDp.dp),
+                                color = atelier.surfacePrimary.copy(alpha = 0.84f)
                             ) {
                                 Text(
-                                    text = "${visualSkin.displayName} • ${config.gridColumns} cột",
+                                    text = "${atelier.editionStamp} · ${config.gridColumns} cột",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
+                                    color = atelier.inkPrimary,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
@@ -296,7 +303,11 @@ fun CustomizerScreen(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .liquidGlass(RoundedCornerShape(22.dp), baseAlpha = glassOpacity)
+                                .atelierSurface(
+                                    spec = atelier,
+                                    cornerRadiusDp = atelier.dockRadiusDp - 6,
+                                    glassOpacity = glassOpacity
+                                )
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             previewApps.take(config.gridColumns.coerceIn(4, 5)).forEach { app ->
@@ -306,7 +317,7 @@ fun CustomizerScreen(
                                     iconPackPkg = selectedIconPackPkg,
                                     monochrome = monochromeIcons,
                                     iconShape = config.resolvedIconShape(),
-                                    size = (42.dp * config.iconScale.toFloat().coerceIn(0.85f, 1.15f))
+                                    size = (40.dp * config.iconScale.toFloat().coerceIn(0.85f, 1.15f))
                                 )
                             }
                         }
@@ -314,22 +325,29 @@ fun CustomizerScreen(
                 }
             }
 
-            // Section 0: 4 Distinct Flagship Visual Skins (Kira OS 6.0)
+            // Section 0: 4 Kira Atelier 7.0 Modes (Complete Design Systems)
             item(key = "studio_visual_skins") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StudioSectionLabel("4 BỘ SKIN CHỦ ĐẠO (KIRA 6.0)")
+                    StudioSectionLabel("4 CHẾ ĐỘ CHẾ TÁC ATELIER 7.0")
+                    val orderedSkins = listOf(
+                        KiraVisualSkin.CYBER_MONO,
+                        KiraVisualSkin.LIQUID_GLASS,
+                        KiraVisualSkin.MATERIAL_PURE,
+                        KiraVisualSkin.NIAGARA_FLOW
+                    )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(KiraVisualSkin.entries, key = { it.name }) { skin ->
+                        items(orderedSkins, key = { it.name }) { skin ->
+                            val modeSpec = com.example.ui.theme.atelierSpecFor(skin)
                             val active = visualSkin == skin
-                            val shape = RoundedCornerShape(22.dp)
+                            val shape = RoundedCornerShape(modeSpec.cardRadiusDp.dp)
                             Surface(
                                 shape = shape,
                                 color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
-                                    .width(172.dp)
+                                    .width(176.dp)
                                     .border(
-                                        width = if (active) 1.5.dp else 0.dp,
-                                        color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        width = if (active) 1.4.dp else 0.75.dp,
+                                        color = if (active) modeSpec.accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                         shape = shape
                                     )
                                     .clip(shape)
@@ -337,13 +355,24 @@ fun CustomizerScreen(
                                     .testTag("studio_skin_${skin.name}")
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(
-                                        text = skin.badge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(modeSpec.accent)
+                                        )
+                                        Text(
+                                            text = modeSpec.editionStamp,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = modeSpec.accent,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = skin.displayName,
                                         style = MaterialTheme.typography.titleSmall,
@@ -448,7 +477,7 @@ fun CustomizerScreen(
                     )
                     StudioDivider()
                     StudioToggleRow(
-                        icon = Icons.Rounded.ViewSidebar,
+                        icon = Icons.AutoMirrored.Rounded.ViewSidebar,
                         title = "Thanh cạnh nhanh (Quick Edge)",
                         subtitle = "Tay cầm gọn cạnh phải mở nhanh app gần đây & Kira AI",
                         checked = showQuickEdgeHandle,
