@@ -27,7 +27,9 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
@@ -37,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +61,8 @@ import com.example.data.HomeLayoutMode
 import com.example.data.HostedWidgetSpec
 import com.example.data.IconPackManager
 import com.example.data.KiraAppWidgetController
+import com.example.model.ActiveMediaState
+import com.example.model.AppCustomization
 import com.example.model.AppFolder
 import com.example.model.DeviceTelemetry
 import com.example.model.InstalledAppInfo
@@ -66,12 +71,14 @@ import com.example.model.NoteAccentTag
 import com.example.model.QuickNote
 import com.example.ui.components.DraggableOsGrid
 import com.example.ui.components.KiraAppIconGraphic
+import com.example.ui.components.LiveMediaCapsule
+import com.example.ui.components.liquidGlass
 
 /**
- * Clean, Breathable Flagship OS Home Workspace (Kira Launcher 4.0).
- * - Page 0 (Swipe Right): Smart Shelf with Real Resizable Android Widgets & Cloud Quick Notes.
- * - Page 1..N: OS Grid (At-a-Glance Editorial Clock + Unified Drag-and-Drop Grid) OR Kira Flow 1-Hand Mode.
- * - Bottom: Single Floating Frosted Glass Dock + Ultra-Slim Search/Quick Pill (zero visual clutter).
+ * Clean, Breathable Flagship OS Home Workspace (Kira Launcher 5.0):
+ * - Page 0: Smart Shelf (Real Resizable Widgets & Cloud Quick Notes)
+ * - Page 1..N: Liquid Glass 2.0 Grid + Editorial At-a-Glance Clock + Live Media Capsule + Notification Badges
+ * - Bottom: Liquid Glass 2.0 Floating Dock + Ultra-Slim Search / Kira AI / Game Space / Studio Pill
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -87,6 +94,19 @@ fun HomeWorkspaceScreen(
     iconPackManager: IconPackManager,
     iconPackPkg: String,
     monochromeIcons: Boolean,
+    appCustomizations: Map<String, AppCustomization>,
+    badgeCounts: Map<String, Int>,
+    showBadges: Boolean,
+    activeMedia: ActiveMediaState?,
+    showLiveMediaCapsule: Boolean,
+    glassOpacity: Float,
+    extraHomePages: Int,
+    requestedPageIndex: Int?,
+    onRequestedPageHandled: () -> Unit,
+    onCurrentPageChanged: (Int) -> Unit,
+    onMediaPrev: () -> Unit,
+    onMediaPlayPause: () -> Unit,
+    onMediaNext: () -> Unit,
     onLaunchApp: (InstalledAppInfo) -> Unit,
     onOpenAppMenu: (InstalledAppInfo) -> Unit,
     onOpenFolder: (AppFolder) -> Unit,
@@ -100,6 +120,7 @@ fun HomeWorkspaceScreen(
     onOpenDrawer: () -> Unit,
     onOpenGameSpace: () -> Unit,
     onOpenStudio: () -> Unit,
+    onOpenPageManager: () -> Unit,
     onDoubleTapHome: () -> Unit,
     onAddSystemWidget: () -> Unit,
     onCycleWidgetSize: (HostedWidgetSpec) -> Unit,
@@ -124,7 +145,6 @@ fun HomeWorkspaceScreen(
     val iconShape = config.resolvedIconShape()
     val iconSize = (54.dp * config.iconScale.toFloat().coerceIn(0.85f, 1.18f))
 
-    // Split pinned apps into Page 1 (leaves room for At-a-Glance header) and Page 2+ if overflow
     val page1Capacity = (columns * 3 - folders.size).coerceAtLeast(columns * 2)
     val page1Apps = remember(pinnedApps, page1Capacity) { pinnedApps.take(page1Capacity) }
     val overflowPages = remember(pinnedApps, page1Capacity, columns) {
@@ -132,9 +152,21 @@ fun HomeWorkspaceScreen(
         if (rest.isEmpty()) emptyList() else rest.chunked(columns * 5)
     }
 
-    val totalPages = if (layoutMode == HomeLayoutMode.KIRA_FLOW) 2 else (2 + overflowPages.size)
+    val secondaryPageCount = maxOf(overflowPages.size, extraHomePages.coerceIn(0, 3))
+    val totalPages = if (layoutMode == HomeLayoutMode.KIRA_FLOW) 2 else (2 + secondaryPageCount)
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { totalPages })
     var isDraggingIcon by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pagerState.currentPage) {
+        onCurrentPageChanged(pagerState.currentPage)
+    }
+
+    LaunchedEffect(requestedPageIndex, totalPages) {
+        val target = requestedPageIndex ?: return@LaunchedEffect
+        val clamped = target.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+        pagerState.animateScrollToPage(clamped)
+        onRequestedPageHandled()
+    }
 
     Box(
         modifier = modifier
@@ -195,7 +227,6 @@ fun HomeWorkspaceScreen(
                     }
 
                     page == 1 -> {
-                        // Primary OS Home Page: Breathable At-a-Glance Editorial Header + Unified Grid
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -206,11 +237,25 @@ fun HomeWorkspaceScreen(
                                 telemetry = telemetry,
                                 onClickClock = onOpenStudio
                             )
+                            if (showLiveMediaCapsule) {
+                                LiveMediaCapsule(
+                                    media = activeMedia,
+                                    glassOpacity = glassOpacity,
+                                    onPrevious = onMediaPrev,
+                                    onPlayPause = onMediaPlayPause,
+                                    onNext = onMediaNext,
+                                    modifier = Modifier.padding(top = 10.dp)
+                                )
+                            }
                             Spacer(modifier = Modifier.weight(1f))
                             DraggableOsGrid(
                                 folders = folders,
                                 apps = page1Apps,
                                 allAppMap = appMap,
+                                appCustomizations = appCustomizations,
+                                badgeCounts = badgeCounts,
+                                showBadges = showBadges,
+                                glassOpacity = glassOpacity,
                                 columns = columns,
                                 iconSize = iconSize,
                                 iconShape = iconShape,
@@ -247,50 +292,86 @@ fun HomeWorkspaceScreen(
                                 .fillMaxSize()
                                 .padding(horizontal = 20.dp, vertical = 18.dp)
                         ) {
-                            DraggableOsGrid(
-                                folders = emptyList(),
-                                apps = pageApps,
-                                allAppMap = appMap,
-                                columns = columns,
-                                iconSize = iconSize,
-                                iconShape = iconShape,
-                                showLabels = config.showLabels,
-                                iconPackManager = iconPackManager,
-                                iconPackPkg = iconPackPkg,
-                                monochrome = monochromeIcons,
-                                onLaunchApp = onLaunchApp,
-                                onOpenAppMenu = onOpenAppMenu,
-                                onOpenFolder = onOpenFolder,
-                                onReorderApps = { reorderedSlice ->
-                                    val full = pinnedApps.map { it.packageName }.toMutableList()
-                                    val startIdx = page1Capacity + overflowIdx * (columns * 5)
-                                    reorderedSlice.forEachIndexed { idx, pkg ->
-                                        if (startIdx + idx in full.indices) {
-                                            full[startIdx + idx] = pkg
-                                        }
+                            if (pageApps.isEmpty()) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier
+                                            .liquidGlass(RoundedCornerShape(24.dp), baseAlpha = glassOpacity)
+                                            .clickable(onClick = onOpenDrawer)
+                                            .padding(horizontal = 22.dp, vertical = 18.dp)
+                                    ) {
+                                        Text(
+                                            text = "Trang trống ${overflowIdx + 2}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = "Vuốt lên để ghim thêm ứng dụng yêu thích",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White.copy(alpha = 0.78f)
+                                        )
                                     }
-                                    onReorderHomeApps(full)
-                                },
-                                onMergeIntoFolder = onMergeIntoFolder,
-                                onAddAppToExistingFolder = onAddAppToFolder,
-                                onUnpinApp = onUnpinHomeApp,
-                                onAppInfo = onAppInfo,
-                                onUninstallApp = onUninstallApp,
-                                onDraggingChanged = { dragging ->
-                                    isDraggingIcon = dragging
-                                    onDraggingChanged(dragging)
                                 }
-                            )
+                            } else {
+                                DraggableOsGrid(
+                                    folders = emptyList(),
+                                    apps = pageApps,
+                                    allAppMap = appMap,
+                                    appCustomizations = appCustomizations,
+                                    badgeCounts = badgeCounts,
+                                    showBadges = showBadges,
+                                    glassOpacity = glassOpacity,
+                                    columns = columns,
+                                    iconSize = iconSize,
+                                    iconShape = iconShape,
+                                    showLabels = config.showLabels,
+                                    iconPackManager = iconPackManager,
+                                    iconPackPkg = iconPackPkg,
+                                    monochrome = monochromeIcons,
+                                    onLaunchApp = onLaunchApp,
+                                    onOpenAppMenu = onOpenAppMenu,
+                                    onOpenFolder = onOpenFolder,
+                                    onReorderApps = { reorderedSlice ->
+                                        val full = pinnedApps.map { it.packageName }.toMutableList()
+                                        val startIdx = page1Capacity + overflowIdx * (columns * 5)
+                                        reorderedSlice.forEachIndexed { idx, pkg ->
+                                            if (startIdx + idx in full.indices) {
+                                                full[startIdx + idx] = pkg
+                                            }
+                                        }
+                                        onReorderHomeApps(full)
+                                    },
+                                    onMergeIntoFolder = onMergeIntoFolder,
+                                    onAddAppToExistingFolder = onAddAppToFolder,
+                                    onUnpinApp = onUnpinHomeApp,
+                                    onAppInfo = onAppInfo,
+                                    onUninstallApp = onUninstallApp,
+                                    onDraggingChanged = { dragging ->
+                                        isDraggingIcon = dragging
+                                        onDraggingChanged(dragging)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Minimal Page Indicator Dots (hide on Shelf if desired, subtle pill style)
+            // Minimal Page Indicator Pill — tap to open Pinch-to-Overview Page Manager
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(vertical = 8.dp)
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onOpenPageManager)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .testTag("home_page_indicator_pill")
             ) {
                 repeat(totalPages) { idx ->
                     val selected = pagerState.currentPage == idx
@@ -300,14 +381,21 @@ fun HomeWorkspaceScreen(
                             .width(if (selected) 18.dp else 5.dp)
                             .clip(CircleShape)
                             .background(
-                                if (selected) Color.White.copy(alpha = 0.92f)
-                                else Color.White.copy(alpha = 0.35f)
+                                if (selected) Color.White.copy(alpha = 0.94f)
+                                else Color.White.copy(alpha = 0.36f)
                             )
                     )
                 }
+                Spacer(modifier = Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Rounded.GridView,
+                    contentDescription = "Quản lý trang",
+                    tint = Color.White.copy(alpha = 0.72f),
+                    modifier = Modifier.size(13.dp)
+                )
             }
 
-            // Floating Frosted OS Dock (hidden only when scrolling deep into Shelf)
+            // Floating Liquid Glass 2.0 Dock & Ultra-Slim Search / Kira AI Pill
             if (pagerState.currentPage != 0) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -317,21 +405,20 @@ fun HomeWorkspaceScreen(
                         .padding(horizontal = 18.dp)
                         .padding(bottom = 10.dp)
                 ) {
-                    // Sleek Frosted Glass Dock Container
                     if (dockApps.isNotEmpty()) {
-                        val dockShape = RoundedCornerShape(28.dp)
+                        val dockShape = RoundedCornerShape(30.dp)
                         Row(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(dockShape)
-                                .background(Color.Black.copy(alpha = 0.28f))
-                                .border(1.dp, Color.White.copy(alpha = 0.18f), dockShape)
+                                .liquidGlass(shape = dockShape, baseAlpha = glassOpacity)
                                 .padding(horizontal = 10.dp, vertical = 10.dp)
                                 .testTag("home_floating_dock")
                         ) {
                             dockApps.forEach { app ->
+                                val badge = if (showBadges) badgeCounts[app.packageName] ?: 0 else 0
+                                val locked = appCustomizations[app.packageName]?.lockedWithPin == true
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -352,23 +439,22 @@ fun HomeWorkspaceScreen(
                                         iconPackPkg = iconPackPkg,
                                         monochrome = monochromeIcons,
                                         iconShape = iconShape,
-                                        size = 48.dp
+                                        size = 48.dp,
+                                        badgeCount = badge,
+                                        isLocked = locked
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Single Ultra-Slim OS Search & Quick Action Pill (Pixel/iOS inspired — ZERO clutter)
                     val searchPillShape = RoundedCornerShape(50)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(searchPillShape)
-                            .background(Color.Black.copy(alpha = 0.30f))
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), searchPillShape)
+                            .height(46.dp)
+                            .liquidGlass(shape = searchPillShape, baseAlpha = (glassOpacity + 0.04f).coerceAtMost(0.68f))
                             .padding(start = 14.dp, end = 6.dp)
                     ) {
                         Row(
@@ -382,14 +468,28 @@ fun HomeWorkspaceScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = "Tìm kiếm",
-                                tint = Color.White.copy(alpha = 0.85f),
+                                tint = Color.White.copy(alpha = 0.88f),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Tìm ứng dụng, phép tính…",
+                                text = "Tìm kiếm hoặc hỏi Kira AI…",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.72f)
+                                color = Color.White.copy(alpha = 0.76f)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onOpenSpotlight,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("home_open_ai_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "Kira AI",
+                                tint = Color(0xFFA5F3FC),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
@@ -402,7 +502,7 @@ fun HomeWorkspaceScreen(
                             Icon(
                                 imageVector = Icons.Rounded.SportsEsports,
                                 contentDescription = "Không gian trò chơi",
-                                tint = Color.White.copy(alpha = 0.88f),
+                                tint = Color.White.copy(alpha = 0.9f),
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -416,7 +516,7 @@ fun HomeWorkspaceScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Tune,
                                 contentDescription = "Tùy biến Kira",
-                                tint = Color.White.copy(alpha = 0.88f),
+                                tint = Color.White.copy(alpha = 0.9f),
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -428,7 +528,7 @@ fun HomeWorkspaceScreen(
 }
 
 /**
- * Editorial Minimalist At-a-Glance Clock directly over wallpaper with optical shadow (Pixel / HyperOS aesthetic).
+ * Editorial Minimalist At-a-Glance Clock directly over wallpaper with optical shadow.
  */
 @Composable
 private fun AtAGlanceEditorialHeader(

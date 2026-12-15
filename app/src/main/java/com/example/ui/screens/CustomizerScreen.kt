@@ -32,14 +32,20 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SwipeUp
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -83,13 +89,14 @@ import com.example.model.InstalledAppInfo
 import com.example.model.LauncherConfig
 import com.example.ui.components.KiraAppIconGraphic
 import com.example.ui.components.WallpaperBackdrop
+import com.example.ui.components.liquidGlass
 import com.example.ui.theme.shapeForIconStyle
 import kotlin.math.roundToInt
 
 /**
- * Clean, Grouped Flagship OS Settings & Visual Studio (Pixel / iOS / HyperOS inspired).
- * Features a live Mini Home Preview Card, curated theme presets, real Play-Store Icon Packs,
- * Material You Monochrome toggle, Photo Picker wallpaper, and PIN-protected Hidden Apps manager.
+ * Kira Studio 5.0 — Grouped Flagship OS Settings & Visual Customizer.
+ * Includes live Liquid Glass 2.0 preview & opacity tuning, Notification Access & Live Media controls,
+ * Quick Edge Handle toggle, Multi-Touch Gesture mapping, Page Manager shortcut, Icon Packs & PIN Vault.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,6 +108,12 @@ fun CustomizerScreen(
     iconPacks: List<InstalledIconPack>,
     selectedIconPackPkg: String,
     monochromeIcons: Boolean,
+    glassOpacity: Float,
+    notificationAccessEnabled: Boolean,
+    showNotificationBadges: Boolean,
+    showLiveMediaCapsule: Boolean,
+    showQuickEdgeHandle: Boolean,
+    twoFingerUpAction: GestureAction,
     iconPackManager: IconPackManager,
     userDisplayName: String,
     userEmail: String,
@@ -112,6 +125,13 @@ fun CustomizerScreen(
     onSetIconShape: (IconShapeStyle) -> Unit,
     onSetIconScale: (Float) -> Unit,
     onSetShowLabels: (Boolean) -> Unit,
+    onSetGlassOpacity: (Float) -> Unit,
+    onOpenNotificationAccessSettings: () -> Unit,
+    onSetShowNotificationBadges: (Boolean) -> Unit,
+    onSetShowLiveMediaCapsule: (Boolean) -> Unit,
+    onSetShowQuickEdgeHandle: (Boolean) -> Unit,
+    onSetTwoFingerUpAction: (GestureAction) -> Unit,
+    onOpenPageManager: () -> Unit,
     onUseSystemWallpaper: () -> Unit,
     onOpenSystemWallpaperPicker: () -> Unit,
     onPickPhotoWallpaper: () -> Unit,
@@ -177,7 +197,7 @@ fun CustomizerScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Kira OS Launcher 4.0",
+                            text = "Kira OS Launcher 5.0",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -185,7 +205,7 @@ fun CustomizerScreen(
                 }
             }
 
-            // Live Interactive Mini Home Preview Card
+            // Live Interactive Mini Home Preview Card (reflects Liquid Glass opacity live!)
             item(key = "studio_preview") {
                 val previewShape = RoundedCornerShape(28.dp)
                 Box(
@@ -234,8 +254,7 @@ fun CustomizerScreen(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(Color.Black.copy(alpha = 0.30f))
+                                .liquidGlass(RoundedCornerShape(22.dp), baseAlpha = glassOpacity)
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             previewApps.take(config.gridColumns.coerceIn(4, 5)).forEach { app ->
@@ -304,9 +323,50 @@ fun CustomizerScreen(
                 }
             }
 
-            // Section 2: Home Layout & Grid
+            // Section 2: Live Notifications, Media Capsule & Quick Edge Handle (NEW v5.0)
+            item(key = "studio_live_os") {
+                StudioGroupCard(title = "THÔNG BÁO, MEDIA & THANH CẠNH") {
+                    StudioNavRow(
+                        icon = Icons.Rounded.NotificationsActive,
+                        title = "Quyền đọc Thông báo & Media",
+                        subtitle = if (notificationAccessEnabled) {
+                            "Đã bật — hiển thị số thông báo & trình phát nhạc thật"
+                        } else {
+                            "Chưa bật — chạm để cấp quyền trong Cài đặt Android"
+                        },
+                        onClick = onOpenNotificationAccessSettings,
+                        testTag = "studio_notification_access_row"
+                    )
+                    StudioDivider()
+                    StudioToggleRow(
+                        icon = Icons.Rounded.NotificationsActive,
+                        title = "Huy hiệu thông báo chưa đọc",
+                        subtitle = "Hiện chấm đỏ số lượng tin chưa đọc trên icon & thư mục",
+                        checked = showNotificationBadges,
+                        onCheckedChange = onSetShowNotificationBadges
+                    )
+                    StudioDivider()
+                    StudioToggleRow(
+                        icon = Icons.Rounded.MusicNote,
+                        title = "Viên thuốc Điều khiển Nhạc",
+                        subtitle = "Tự hiện dưới đồng hồ khi Spotify / YouTube / Nhạc đang phát",
+                        checked = showLiveMediaCapsule,
+                        onCheckedChange = onSetShowLiveMediaCapsule
+                    )
+                    StudioDivider()
+                    StudioToggleRow(
+                        icon = Icons.Rounded.ViewSidebar,
+                        title = "Thanh cạnh nhanh (Quick Edge)",
+                        subtitle = "Tay cầm gọn cạnh phải mở nhanh app gần đây & Kira AI",
+                        checked = showQuickEdgeHandle,
+                        onCheckedChange = onSetShowQuickEdgeHandle
+                    )
+                }
+            }
+
+            // Section 3: Home Layout, Liquid Glass & Grid
             item(key = "studio_layout") {
-                StudioGroupCard(title = "BỐ CỤC MÀN HÌNH CHÍNH") {
+                StudioGroupCard(title = "BỐ CỤC & LIQUID GLASS 2.0") {
                     // Segmented Layout Mode Switch
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -335,6 +395,50 @@ fun CustomizerScreen(
                                 )
                             }
                         }
+                    }
+
+                    StudioDivider()
+
+                    StudioNavRow(
+                        icon = Icons.Rounded.GridView,
+                        title = "Quản lý trang màn hình chính",
+                        subtitle = "Chụm 2 ngón tay hoặc chạm vào đây để thêm/xóa trang",
+                        onClick = {
+                            onBack()
+                            onOpenPageManager()
+                        },
+                        testTag = "studio_page_manager_row"
+                    )
+
+                    StudioDivider()
+
+                    // Liquid Glass 2.0 Opacity Slider
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.BlurOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Text("Độ đậm kính Liquid Glass", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            }
+                            Text(
+                                "${(glassOpacity * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = glassOpacity.coerceIn(0.16f, 0.65f),
+                            onValueChange = onSetGlassOpacity,
+                            valueRange = 0.16f..0.65f,
+                            modifier = Modifier.testTag("studio_glass_opacity_slider")
+                        )
                     }
 
                     StudioDivider()
@@ -407,7 +511,7 @@ fun CustomizerScreen(
                 }
             }
 
-            // Section 3: Icons, Icon Packs & Shape
+            // Section 4: Icons, Icon Packs & Shape
             item(key = "studio_icons") {
                 StudioGroupCard(title = "BIỂU TƯỢNG & GÓI ICON PACK") {
                     StudioNavRow(
@@ -478,7 +582,7 @@ fun CustomizerScreen(
                 }
             }
 
-            // Section 4: Wallpaper & Color
+            // Section 5: Wallpaper & Color
             item(key = "studio_wallpaper") {
                 StudioGroupCard(title = "HÌNH NỀN & MÀU SẮC") {
                     StudioNavRow(
@@ -502,7 +606,6 @@ fun CustomizerScreen(
                         onClick = onOpenSystemWallpaperPicker
                     )
                     StudioDivider()
-                    // Dark mode segmented
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -550,13 +653,13 @@ fun CustomizerScreen(
                 }
             }
 
-            // Section 5: Privacy, Gestures & System
+            // Section 6: Privacy, Multi-Touch Gestures & System
             item(key = "studio_system") {
-                StudioGroupCard(title = "HỆ THỐNG, RIÊNG TƯ & ĐÁM MÂY") {
+                StudioGroupCard(title = "CỬ CHỈ ĐA ĐIỂM, RIÊNG TƯ & ĐÁM MÂY") {
                     StudioNavRow(
                         icon = Icons.Rounded.Lock,
-                        title = "Ứng dụng ẩn & Mã PIN",
-                        subtitle = "${config.hiddenPackages.size} ứng dụng đang ẩn",
+                        title = "Ứng dụng ẩn & Mã PIN khóa app",
+                        subtitle = "${config.hiddenPackages.size} ứng dụng đang ẩn • Dùng chung cho Khóa từng app",
                         onClick = {
                             hiddenUnlocked = !config.hasVaultPin()
                             pinInput = ""
@@ -577,6 +680,22 @@ fun CustomizerScreen(
                             }
                             onSetDoubleTapAction(next)
                         }
+                    )
+                    StudioDivider()
+                    StudioNavRow(
+                        icon = Icons.Rounded.SwipeUp,
+                        title = "Cử chỉ vuốt lên 2 ngón tay",
+                        subtitle = twoFingerUpAction.displayName,
+                        onClick = {
+                            val next = when (twoFingerUpAction) {
+                                GestureAction.OPEN_GAMESPACE -> GestureAction.OPEN_PRESETS
+                                GestureAction.OPEN_PRESETS -> GestureAction.OPEN_SPOTLIGHT
+                                GestureAction.OPEN_SPOTLIGHT -> GestureAction.OPEN_DRAWER
+                                else -> GestureAction.OPEN_GAMESPACE
+                            }
+                            onSetTwoFingerUpAction(next)
+                        },
+                        testTag = "studio_two_finger_gesture_row"
                     )
                     StudioDivider()
                     StudioNavRow(
@@ -674,7 +793,7 @@ fun CustomizerScreen(
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp)
             ) {
-                Text("Ứng dụng ẩn", style = MaterialTheme.typography.titleLarge)
+                Text("Ứng dụng ẩn & Mã PIN", style = MaterialTheme.typography.titleLarge)
                 Spacer(modifier = Modifier.height(12.dp))
 
                 if (!hiddenUnlocked) {
@@ -837,7 +956,7 @@ private fun StudioNavRow(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }

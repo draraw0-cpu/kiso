@@ -257,3 +257,52 @@ sealed interface UiState<out T> {
     data class Success<T>(val data: T) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
 }
+
+// ---- Kira Launcher 5.0 Models ----
+
+@Immutable
+data class AppCustomization(
+    val customLabel: String = "",
+    val hideLabel: Boolean = false,
+    val lockedWithPin: Boolean = false,
+    val launchCount: Int = 0,
+    val lastLaunchedAtMs: Long = 0L
+)
+
+@Immutable
+data class ActiveMediaState(
+    val title: String,
+    val artist: String,
+    val packageName: String,
+    val isPlaying: Boolean,
+    val albumArt: ImageBitmap? = null
+)
+
+@Immutable
+data class TelemetrySample(
+    val timestampMs: Long,
+    val tempC: Float,
+    val ramUsedPercent: Int
+)
+
+@Immutable
+data class AiSuggestedAction(
+    val commandId: String,
+    val label: String
+)
+
+sealed interface KiraAiUiState {
+    data object Idle : KiraAiUiState
+    data object Loading : KiraAiUiState
+    data class Streaming(val text: String) : KiraAiUiState
+    data class Success(val text: String, val suggestedAction: AiSuggestedAction? = null) : KiraAiUiState
+    data class Error(val message: String) : KiraAiUiState
+}
+
+@Immutable
+data class GamingAiAdvice(
+    val headline: String,
+    val recommendedProfile: String,
+    val tips: List<String>
+)
+

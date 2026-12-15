@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -59,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.IconPackManager
+import com.example.model.AppCustomization
 import com.example.model.AppFolder
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
@@ -77,19 +80,19 @@ sealed interface OsGridEntry {
 private enum class DropBarZone { NONE, UNPIN, INFO, UNINSTALL }
 
 /**
- * Ground-up Container-Local Drag-and-Drop & Folder-Merge OS Grid.
- * - Uses container-local coordinates (containerCoords.localBoundingBoxOf(childCoords)) so floating icons
- *   track the finger with 0px offset error across every status bar / inset configuration.
- * - Unified long-press gesture: hold & release without dragging (<14dp) opens the sleek frosted
- *   OsAppActionMenu; hold & move drags smoothly at 120fps via graphicsLayer!
- * - Drop onto another app merges into a real frosted glass folder; drop between slots reorders cleanly;
- *   drop onto top frosted bar triggers Unpin, App Info, or Uninstall.
+ * Container-Local Drag-and-Drop & Folder-Merge OS Grid upgraded for Kira 5.0:
+ * - Real notification badges on both individual icons and aggregated 2x2 Liquid Glass folders
+ * - Respects per-app hideLabel & PIN-lock badges
  */
 @Composable
 fun DraggableOsGrid(
     folders: List<AppFolder>,
     apps: List<InstalledAppInfo>,
     allAppMap: Map<String, InstalledAppInfo>,
+    appCustomizations: Map<String, AppCustomization>,
+    badgeCounts: Map<String, Int>,
+    showBadges: Boolean,
+    glassOpacity: Float,
     columns: Int,
     iconSize: Dp,
     iconShape: IconShapeStyle,
@@ -141,7 +144,6 @@ fun DraggableOsGrid(
             .testTag("draggable_os_grid")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Top Frosted Drop Action Bar (slides in ONLY while actively dragging)
             AnimatedVisibility(
                 visible = isDragging,
                 enter = fadeIn() + slideInVertically { -it / 2 },
@@ -196,7 +198,6 @@ fun DraggableOsGrid(
                 }
             }
 
-            // Rows of unified Folders + Apps
             val rows = remember(entries, columns) { entries.chunked(columns.coerceAtLeast(4)) }
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -215,9 +216,14 @@ fun DraggableOsGrid(
                                 when (entry) {
                                     is OsGridEntry.FolderEntry -> {
                                         val isMergeTarget = hoverMergeKey == entry.stableKey
+                                        val folderBadgeCount = if (showBadges) {
+                                            entry.folder.packages.sumOf { badgeCounts[it] ?: 0 }
+                                        } else 0
                                         OsFolderGridTile(
                                             folder = entry.folder,
                                             allAppMap = allAppMap,
+                                            badgeCount = folderBadgeCount,
+                                            glassOpacity = glassOpacity,
                                             iconPackManager = iconPackManager,
                                             iconPackPkg = iconPackPkg,
                                             monochrome = monochrome,
@@ -238,6 +244,11 @@ fun DraggableOsGrid(
 
                                     is OsGridEntry.AppEntry -> {
                                         val app = entry.app
+                                        val custom = appCustomizations[app.packageName]
+                                        val effectiveShowLabel = showLabels && (custom?.hideLabel != true)
+                                        val appBadge = if (showBadges) (badgeCounts[app.packageName] ?: 0) else 0
+                                        val isLocked = custom?.lockedWithPin == true
+
                                         val isBeingDragged = isDragging && draggingApp?.packageName == app.packageName
                                         val isMergeTarget = hoverMergeKey == entry.stableKey
                                         val appIndex = apps.indexOfFirst { it.packageName == app.packageName }
@@ -287,7 +298,6 @@ fun DraggableOsGrid(
                                                             dragDistanceMoved += hypot(dragAmount.x, dragAmount.y)
 
                                                             if (dragDistanceMoved >= dragThresholdPx) {
-                                                                // 1. Check top action bar zones
                                                                 val hitZone = zoneRects.entries.firstOrNull { (_, r) ->
                                                                     r.inflate(16f).contains(dragFingerPos)
                                                                 }?.key ?: DropBarZone.NONE
@@ -297,7 +307,6 @@ fun DraggableOsGrid(
                                                                     hoverMergeKey = null
                                                                     hoverReorderIndex = -1
                                                                 } else {
-                                                                    // 2. Check merge target (close to center of another app or folder)
                                                                     var foundMerge: String? = null
                                                                     var foundReorder = -1
                                                                     for (other in entries) {
@@ -337,7 +346,6 @@ fun DraggableOsGrid(
 
                                                             if (dragged != null) {
                                                                 if (moved < dragThresholdPx) {
-                                                                    // Quick long-press with no drag -> open sleek frosted OS popover menu!
                                                                     onOpenAppMenu(dragged)
                                                                 } else {
                                                                     when (dropZone) {
@@ -392,8 +400,10 @@ fun DraggableOsGrid(
                                                 monochrome = monochrome,
                                                 iconShape = iconShape,
                                                 iconSize = iconSize,
-                                                showLabel = showLabels,
-                                                onWallpaper = true
+                                                showLabel = effectiveShowLabel,
+                                                onWallpaper = true,
+                                                badgeCount = appBadge,
+                                                isLocked = isLocked
                                             )
                                         }
                                     }
@@ -405,7 +415,6 @@ fun DraggableOsGrid(
             }
         }
 
-        // 120fps Floating Drag Preview (pure graphicsLayer translation in container-local space!)
         val floating = draggingApp
         if (isDragging && floating != null) {
             val halfIconPx = with(density) { (iconSize / 2f).toPx() }
@@ -433,13 +442,12 @@ fun DraggableOsGrid(
     }
 }
 
-/**
- * Sleek 2x2 Frosted Glass Mini-Folder Tile sitting natively inside the OS Home Grid.
- */
 @Composable
 private fun OsFolderGridTile(
     folder: AppFolder,
     allAppMap: Map<String, InstalledAppInfo>,
+    badgeCount: Int,
+    glassOpacity: Float,
     iconPackManager: IconPackManager,
     iconPackPkg: String,
     monochrome: Boolean,
@@ -463,50 +471,55 @@ private fun OsFolderGridTile(
             .padding(horizontal = 2.dp, vertical = 4.dp)
             .testTag("home_folder_tile_${folder.id}")
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(iconSize)
-                .clip(folderShape)
-                .background(
-                    if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
-                    else Color.White.copy(alpha = 0.22f)
-                )
-                .border(
-                    width = if (highlighted) 1.6.dp else 1.dp,
-                    color = if (highlighted) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.30f),
-                    shape = folderShape
-                )
-                .padding(6.dp)
-        ) {
-            val miniSize = (iconSize - 18.dp) / 2f
-            Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxSize()
+        Box(modifier = Modifier.size(iconSize)) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (highlighted) {
+                            Modifier
+                                .clip(folderShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
+                                .border(1.6.dp, MaterialTheme.colorScheme.primary, folderShape)
+                        } else {
+                            Modifier.liquidGlass(shape = folderShape, baseAlpha = (glassOpacity * 0.85f).coerceIn(0.20f, 0.55f), tint = Color.White)
+                        }
+                    )
+                    .padding(6.dp)
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1f)
+                val miniSize = (iconSize - 18.dp) / 2f
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    previewApps.getOrNull(0)?.let { app ->
-                        KiraAppIconGraphic(app, iconPackManager, iconPackPkg, monochrome, iconShape, miniSize)
-                    } ?: Spacer(modifier = Modifier.size(miniSize))
-                    previewApps.getOrNull(1)?.let { app ->
-                        KiraAppIconGraphic(app, iconPackManager, iconPackPkg, monochrome, iconShape, miniSize)
-                    } ?: Spacer(modifier = Modifier.size(miniSize))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                        previewApps.getOrNull(0)?.let { app ->
+                            KiraAppIconGraphic(app, iconPackManager, iconPackPkg, monochrome, iconShape, miniSize)
+                        } ?: Spacer(modifier = Modifier.size(miniSize))
+                        previewApps.getOrNull(1)?.let { app ->
+                            KiraAppIconGraphic(app, iconPackManager, iconPackPkg, monochrome, iconShape, miniSize)
+                        } ?: Spacer(modifier = Modifier.size(miniSize))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                        previewApps.getOrNull(2)?.let { app ->
+                            KiraAppIconGraphic(app, iconPackManager, iconPackPkg, monochrome, iconShape, miniSize)
+                        } ?: Spacer(modifier = Modifier.size(miniSize))
+                        previewApps.getOrNull(3)?.let { app ->
+                            KiraAppIconGraphic(app, iconPackManager, iconPackPkg, monochrome, iconShape, miniSize)
+                        } ?: Spacer(modifier = Modifier.size(miniSize))
+                    }
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    previewApps.getOrNull(2)?.let { app ->
-                        KiraAppIconGraphic(app, iconPackManager, iconPackPkg, monochrome, iconShape, miniSize)
-                    } ?: Spacer(modifier = Modifier.size(miniSize))
-                    previewApps.getOrNull(3)?.let { app ->
-                        KiraAppIconGraphic(app, iconPackManager, iconPackPkg, monochrome, iconShape, miniSize)
-                    } ?: Spacer(modifier = Modifier.size(miniSize))
-                }
+            }
+
+            if (badgeCount > 0) {
+                NotificationBadgePill(
+                    count = badgeCount,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 3.dp, y = (-3).dp)
+                )
             }
         }
 
@@ -517,7 +530,7 @@ private fun OsFolderGridTile(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
-                    shadow = androidx.compose.ui.graphics.Shadow(
+                    shadow = Shadow(
                         color = Color.Black.copy(alpha = 0.72f),
                         offset = Offset(0f, 1.5f),
                         blurRadius = 5f
@@ -543,12 +556,12 @@ private fun DropTargetPill(
     val pillShape = RoundedCornerShape(50)
     Surface(
         shape = pillShape,
-        color = if (highlighted) highlightColor else Color.Black.copy(alpha = 0.52f),
+        color = if (highlighted) highlightColor else Color.Black.copy(alpha = 0.56f),
         modifier = modifier
             .height(42.dp)
             .border(
                 width = 1.dp,
-                color = if (highlighted) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f),
+                color = if (highlighted) Color.White.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.2f),
                 shape = pillShape
             )
     ) {

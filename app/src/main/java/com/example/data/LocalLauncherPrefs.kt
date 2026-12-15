@@ -5,9 +5,11 @@ import androidx.compose.runtime.Immutable
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppCustomization
 import com.example.model.DarkModeOption
 import com.example.model.GameProfile
 import com.example.model.GestureAction
@@ -17,6 +19,7 @@ import com.example.model.ThemeStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 enum class HomeLayoutMode(val displayName: String, val subtitle: String) {
     CLASSIC_GRID("Lưới OS", "Lưới ứng dụng kéo thả tự do, thư mục kính mờ & hình nền gốc"),
@@ -45,7 +48,7 @@ private val Context.kiraLocalDataStore by preferencesDataStore(name = "kira_os_v
 
 /**
  * Local-First DataStore cache for instant (<50ms) zero-spinner Home rendering
- * plus device-specific launcher preferences (widgets, icon pack, layout mode, per-game profiles).
+ * plus Kira Launcher 5.0 per-app customizations, Liquid Glass tuning, badges, media & multi-gesture prefs.
  */
 class LocalLauncherPrefs(context: Context) {
 
@@ -71,13 +74,22 @@ class LocalLauncherPrefs(context: Context) {
         val VAULT_PIN_HASH = stringPreferencesKey("cfg_vault_pin_hash")
         val VAULT_SALT = stringPreferencesKey("cfg_vault_salt")
 
-        // Device-local prefs
+        // Device-local prefs (v4 + v5)
         val WIDGET_IDS = stringPreferencesKey("hosted_widget_ids")
         val LAYOUT_MODE = stringPreferencesKey("home_layout_mode")
         val ICON_PACK_PKG = stringPreferencesKey("selected_icon_pack_pkg")
         val MONOCHROME_ICONS = booleanPreferencesKey("monochrome_icons_enabled")
         val PER_GAME_PROFILES = stringPreferencesKey("per_game_profiles")
         val AUTO_DND_ON_GAME = booleanPreferencesKey("auto_dnd_on_game")
+
+        // v5.0 additions
+        val APP_CUSTOMIZATIONS_JSON = stringPreferencesKey("v5_app_customizations_json")
+        val GLASS_OPACITY = floatPreferencesKey("v5_glass_opacity")
+        val SHOW_NOTIFICATION_BADGES = booleanPreferencesKey("v5_show_notification_badges")
+        val SHOW_LIVE_MEDIA_CAPSULE = booleanPreferencesKey("v5_show_live_media_capsule")
+        val SHOW_QUICK_EDGE_HANDLE = booleanPreferencesKey("v5_show_quick_edge_handle")
+        val TWO_FINGER_UP_ACTION = stringPreferencesKey("v5_two_finger_up_action")
+        val EXTRA_HOME_PAGES = intPreferencesKey("v5_extra_home_pages")
     }
 
     val hostedWidgets: Flow<List<HostedWidgetSpec>> = appContext.kiraLocalDataStore.data.map { prefs ->
@@ -103,6 +115,35 @@ class LocalLauncherPrefs(context: Context) {
 
     val autoDndOnGame: Flow<Boolean> = appContext.kiraLocalDataStore.data.map { prefs ->
         prefs[Keys.AUTO_DND_ON_GAME] ?: false
+    }
+
+    val appCustomizations: Flow<Map<String, AppCustomization>> = appContext.kiraLocalDataStore.data.map { prefs ->
+        parseAppCustomizations(prefs[Keys.APP_CUSTOMIZATIONS_JSON].orEmpty())
+    }
+
+    val glassOpacity: Flow<Float> = appContext.kiraLocalDataStore.data.map { prefs ->
+        (prefs[Keys.GLASS_OPACITY] ?: 0.34f).coerceIn(0.16f, 0.72f)
+    }
+
+    val showNotificationBadges: Flow<Boolean> = appContext.kiraLocalDataStore.data.map { prefs ->
+        prefs[Keys.SHOW_NOTIFICATION_BADGES] ?: true
+    }
+
+    val showLiveMediaCapsule: Flow<Boolean> = appContext.kiraLocalDataStore.data.map { prefs ->
+        prefs[Keys.SHOW_LIVE_MEDIA_CAPSULE] ?: true
+    }
+
+    val showQuickEdgeHandle: Flow<Boolean> = appContext.kiraLocalDataStore.data.map { prefs ->
+        prefs[Keys.SHOW_QUICK_EDGE_HANDLE] ?: true
+    }
+
+    val twoFingerUpAction: Flow<GestureAction> = appContext.kiraLocalDataStore.data.map { prefs ->
+        val raw = prefs[Keys.TWO_FINGER_UP_ACTION]
+        GestureAction.entries.firstOrNull { it.name == raw } ?: GestureAction.OPEN_GAMESPACE
+    }
+
+    val extraHomePages: Flow<Int> = appContext.kiraLocalDataStore.data.map { prefs ->
+        (prefs[Keys.EXTRA_HOME_PAGES] ?: 0).coerceIn(0, 3)
     }
 
     suspend fun readCachedConfig(): LauncherConfig? {
@@ -158,6 +199,44 @@ class LocalLauncherPrefs(context: Context) {
         }
     }
 
+    suspend fun updateAppCustomization(
+        packageName: String,
+        transform: (AppCustomization) -> AppCustomization
+    ) {
+        appContext.kiraLocalDataStore.edit { prefs ->
+            val map = parseAppCustomizations(prefs[Keys.APP_CUSTOMIZATIONS_JSON].orEmpty()).toMutableMap()
+            val updated = transform(map[packageName] ?: AppCustomization())
+            map[packageName] = updated
+            prefs[Keys.APP_CUSTOMIZATIONS_JSON] = serializeAppCustomizations(map)
+        }
+    }
+
+    suspend fun setGlassOpacity(alpha: Float) {
+        appContext.kiraLocalDataStore.edit { prefs ->
+            prefs[Keys.GLASS_OPACITY] = alpha.coerceIn(0.16f, 0.72f)
+        }
+    }
+
+    suspend fun setShowNotificationBadges(enabled: Boolean) {
+        appContext.kiraLocalDataStore.edit { prefs -> prefs[Keys.SHOW_NOTIFICATION_BADGES] = enabled }
+    }
+
+    suspend fun setShowLiveMediaCapsule(enabled: Boolean) {
+        appContext.kiraLocalDataStore.edit { prefs -> prefs[Keys.SHOW_LIVE_MEDIA_CAPSULE] = enabled }
+    }
+
+    suspend fun setShowQuickEdgeHandle(enabled: Boolean) {
+        appContext.kiraLocalDataStore.edit { prefs -> prefs[Keys.SHOW_QUICK_EDGE_HANDLE] = enabled }
+    }
+
+    suspend fun setTwoFingerUpAction(action: GestureAction) {
+        appContext.kiraLocalDataStore.edit { prefs -> prefs[Keys.TWO_FINGER_UP_ACTION] = action.name }
+    }
+
+    suspend fun setExtraHomePages(count: Int) {
+        appContext.kiraLocalDataStore.edit { prefs -> prefs[Keys.EXTRA_HOME_PAGES] = count.coerceIn(0, 3) }
+    }
+
     suspend fun addHostedWidget(widgetId: Int, initialTier: WidgetSizeTier = WidgetSizeTier.MEDIUM) {
         appContext.kiraLocalDataStore.edit { prefs ->
             val current = parseHostedWidgets(prefs[Keys.WIDGET_IDS].orEmpty()).toMutableList()
@@ -186,21 +265,15 @@ class LocalLauncherPrefs(context: Context) {
     }
 
     suspend fun setHomeLayoutMode(mode: HomeLayoutMode) {
-        appContext.kiraLocalDataStore.edit { prefs ->
-            prefs[Keys.LAYOUT_MODE] = mode.name
-        }
+        appContext.kiraLocalDataStore.edit { prefs -> prefs[Keys.LAYOUT_MODE] = mode.name }
     }
 
     suspend fun setSelectedIconPack(packageName: String) {
-        appContext.kiraLocalDataStore.edit { prefs ->
-            prefs[Keys.ICON_PACK_PKG] = packageName.trim()
-        }
+        appContext.kiraLocalDataStore.edit { prefs -> prefs[Keys.ICON_PACK_PKG] = packageName.trim() }
     }
 
     suspend fun setMonochromeIcons(enabled: Boolean) {
-        appContext.kiraLocalDataStore.edit { prefs ->
-            prefs[Keys.MONOCHROME_ICONS] = enabled
-        }
+        appContext.kiraLocalDataStore.edit { prefs -> prefs[Keys.MONOCHROME_ICONS] = enabled }
     }
 
     suspend fun setGameSpecificProfile(packageName: String, profile: GameProfile) {
@@ -212,14 +285,47 @@ class LocalLauncherPrefs(context: Context) {
     }
 
     suspend fun setAutoDndOnGame(enabled: Boolean) {
-        appContext.kiraLocalDataStore.edit { prefs ->
-            prefs[Keys.AUTO_DND_ON_GAME] = enabled
-        }
+        appContext.kiraLocalDataStore.edit { prefs -> prefs[Keys.AUTO_DND_ON_GAME] = enabled }
     }
 
     private fun splitList(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
         return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
+    private fun parseAppCustomizations(raw: String): Map<String, AppCustomization> {
+        if (raw.isBlank()) return emptyMap()
+        return runCatching {
+            val root = JSONObject(raw)
+            val result = LinkedHashMap<String, AppCustomization>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val pkg = keys.next()
+                val obj = root.optJSONObject(pkg) ?: continue
+                result[pkg] = AppCustomization(
+                    customLabel = obj.optString("label", ""),
+                    hideLabel = obj.optBoolean("hideLabel", false),
+                    lockedWithPin = obj.optBoolean("locked", false),
+                    launchCount = obj.optInt("count", 0),
+                    lastLaunchedAtMs = obj.optLong("lastMs", 0L)
+                )
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun serializeAppCustomizations(map: Map<String, AppCustomization>): String {
+        val root = JSONObject()
+        map.forEach { (pkg, c) ->
+            val obj = JSONObject()
+            if (c.customLabel.isNotBlank()) obj.put("label", c.customLabel)
+            if (c.hideLabel) obj.put("hideLabel", true)
+            if (c.lockedWithPin) obj.put("locked", true)
+            if (c.launchCount > 0) obj.put("count", c.launchCount)
+            if (c.lastLaunchedAtMs > 0L) obj.put("lastMs", c.lastLaunchedAtMs)
+            root.put(pkg, obj)
+        }
+        return root.toString()
     }
 
     private fun parseHostedWidgets(raw: String): List<HostedWidgetSpec> {

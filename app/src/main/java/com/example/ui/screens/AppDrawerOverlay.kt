@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
@@ -64,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.IconPackManager
 import com.example.data.SpotlightEngine
 import com.example.model.AppCategory
+import com.example.model.AppCustomization
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
 import com.example.ui.components.KiraOsAppTile
@@ -79,14 +82,19 @@ private val DrawerCategories = listOf(
 )
 
 /**
- * 120Hz Zero-Flicker OS App Drawer.
- * - All icons are pre-warmed in IconPackManager's software ARGB_8888 LruCache so Frame 0 renders 100% crisp icons.
- * - Clean category filter pills + instant diacritic-insensitive search + tactile A-Z fast scrubber.
+ * 120Hz Zero-Flicker OS App Drawer (Kira 5.0):
+ * - Smart Contextual Suggestions row ("Gợi ý lúc này") based on time-of-day, frequency & recency
+ * - Live notification unread badges & PIN lock indicators
+ * - Category filter pills + instant diacritic-insensitive search + tactile A-Z fast scrubber
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppDrawerOverlay(
     apps: List<InstalledAppInfo>,
+    suggestedApps: List<InstalledAppInfo>,
+    appCustomizations: Map<String, AppCustomization>,
+    badgeCounts: Map<String, Int>,
+    showBadges: Boolean,
     searchQuery: String,
     selectedCategory: AppCategory,
     gridColumns: Int,
@@ -118,12 +126,15 @@ fun AppDrawerOverlay(
         }
     }
 
-    val letterIndexMap = remember(filteredApps) {
+    val showSuggestionsRow = searchQuery.isBlank() && selectedCategory == AppCategory.ALL && suggestedApps.isNotEmpty()
+    val headerOffset = if (showSuggestionsRow) 1 else 0
+
+    val letterIndexMap = remember(filteredApps, headerOffset) {
         val map = LinkedHashMap<String, Int>()
         filteredApps.forEachIndexed { index, app ->
             val ch = SpotlightEngine.normalizeText(app.label).firstOrNull()?.uppercaseChar()
             val key = if (ch != null && ch in 'A'..'Z') ch.toString() else "#"
-            map.putIfAbsent(key, index)
+            map.putIfAbsent(key, index + headerOffset)
         }
         map
     }
@@ -132,7 +143,7 @@ fun AppDrawerOverlay(
     var scrubberHeightPx by remember { mutableFloatStateOf(1f) }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
         modifier = modifier
             .fillMaxSize()
             .testTag("app_drawer_overlay")
@@ -235,21 +246,104 @@ fun AppDrawerOverlay(
                     }
                 }
 
-                // Smooth 120Hz App Grid
+                // Smooth 120Hz App Grid with Smart Contextual Suggestions Header
+                val cols = gridColumns.coerceIn(4, 5)
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     LazyVerticalGrid(
                         state = gridState,
-                        columns = GridCells.Fixed(gridColumns.coerceIn(4, 5)),
+                        columns = GridCells.Fixed(cols),
                         contentPadding = PaddingValues(start = 14.dp, end = 34.dp, top = 8.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        if (showSuggestionsRow) {
+                            item(
+                                key = "smart_suggestions_header",
+                                span = { GridItemSpan(cols) }
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 6.dp)
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                            RoundedCornerShape(22.dp)
+                                        )
+                                        .testTag("drawer_smart_suggestions")
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = "Gợi ý lúc này",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            suggestedApps.take(cols).forEach { app ->
+                                                val custom = appCustomizations[app.packageName]
+                                                val badge = if (showBadges) badgeCounts[app.packageName] ?: 0 else 0
+                                                Box(
+                                                    contentAlignment = Alignment.TopCenter,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .combinedClickable(
+                                                            onClick = { onLaunchApp(app) },
+                                                            onLongClick = {
+                                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                onOpenAppMenu(app)
+                                                            }
+                                                        )
+                                                        .testTag("drawer_suggested_${app.packageName}")
+                                                ) {
+                                                    KiraOsAppTile(
+                                                        app = app,
+                                                        iconPackManager = iconPackManager,
+                                                        iconPackPkg = iconPackPkg,
+                                                        monochrome = monochromeIcons,
+                                                        iconShape = iconShape,
+                                                        iconSize = 48.dp,
+                                                        showLabel = custom?.hideLabel != true,
+                                                        onWallpaper = false,
+                                                        badgeCount = badge,
+                                                        isLocked = custom?.lockedWithPin == true
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         items(
                             items = filteredApps,
                             key = { it.packageName },
                             contentType = { "drawer_app" }
                         ) { app ->
+                            val custom = appCustomizations[app.packageName]
+                            val badge = if (showBadges) badgeCounts[app.packageName] ?: 0 else 0
                             Box(
                                 contentAlignment = Alignment.TopCenter,
                                 modifier = Modifier
@@ -270,8 +364,10 @@ fun AppDrawerOverlay(
                                     monochrome = monochromeIcons,
                                     iconShape = iconShape,
                                     iconSize = 52.dp,
-                                    showLabel = true,
-                                    onWallpaper = false
+                                    showLabel = custom?.hideLabel != true,
+                                    onWallpaper = false,
+                                    badgeCount = badge,
+                                    isLocked = custom?.lockedWithPin == true
                                 )
                             }
                         }

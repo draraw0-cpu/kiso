@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,16 +30,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NetworkPing
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +54,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,8 +63,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -67,11 +78,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.IconPackManager
+import com.example.model.AppCustomization
 import com.example.model.DeviceTelemetry
 import com.example.model.GameProfile
+import com.example.model.GamingAiAdvice
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
+import com.example.model.TelemetrySample
 import com.example.model.ThermalLevel
+import com.example.model.UiState
 import com.example.ui.components.KiraAppIconGraphic
 
 private val OledBlack = Color(0xFF06070A)
@@ -80,25 +95,33 @@ private val OledBorder = Color(0xFF232836)
 private val ProCrimson = Color(0xFFFF2E54)
 private val ProEmerald = Color(0xFF00E5A0)
 private val ProAmber = Color(0xFFFFB020)
+private val ProCyan = Color(0xFF38BDF8)
 
 /**
- * Monochrome OLED / Nothing-ROG inspired Pro Game Space.
- * 100% real hardware telemetry (PowerManager thermal, Battery °C, ActivityManager RAM, Display Hz, TCP Ping).
+ * Game Space Pro 2.0 (Kira 5.0):
+ * - 100% real hardware telemetry + live 2-second Canvas line graph (Temp °C + RAM %)
+ * - Real Firebase AI Logic (Gemini) Thermal & Performance Advisor with 1-tap profile apply
+ * - Play session counter & recency-sorted OLED Game Carousel
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GameSpaceScreen(
     games: List<InstalledAppInfo>,
     allApps: List<InstalledAppInfo>,
+    appCustomizations: Map<String, AppCustomization>,
     pinnedGamePackages: List<String>,
     globalProfile: GameProfile,
     perGameProfiles: Map<String, GameProfile>,
     autoDndOnGame: Boolean,
     telemetry: DeviceTelemetry,
+    telemetryHistory: List<TelemetrySample>,
+    gamingAiState: UiState<GamingAiAdvice>?,
     iconPackManager: IconPackManager,
     iconPackPkg: String,
     monochromeIcons: Boolean,
     iconShape: IconShapeStyle,
+    onSamplingActiveChanged: (Boolean) -> Unit,
+    onAnalyzeWithAi: () -> Unit,
     onLaunchGame: (InstalledAppInfo) -> Unit,
     onSetGlobalProfile: (GameProfile) -> Unit,
     onSetPerGameProfile: (String, GameProfile) -> Unit,
@@ -109,6 +132,11 @@ fun GameSpaceScreen(
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
+
+    DisposableEffect(Unit) {
+        onSamplingActiveChanged(true)
+        onDispose { onSamplingActiveChanged(false) }
+    }
 
     LaunchedEffect(Unit) {
         onMeasurePing()
@@ -161,16 +189,16 @@ fun GameSpaceScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "GAME SPACE PRO",
+                                text = "GAME SPACE PRO 2.0",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = FontFamily.Monospace,
-                                    letterSpacing = 1.6.sp,
+                                    letterSpacing = 1.4.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = Color.White
                             )
                             Text(
-                                text = "${games.size} trò chơi • Cảm biến thời gian thực",
+                                text = "${games.size} trò chơi • Cảm biến & AI thời gian thực",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFF94A3B8)
                             )
@@ -223,7 +251,7 @@ fun GameSpaceScreen(
                             label = "RAM TRỐNG",
                             value = "${telemetry.ramAvailableGb} GB",
                             sublabel = "Đã dùng ${telemetry.ramUsedPercent}%",
-                            accent = Color(0xFF38BDF8),
+                            accent = ProCyan,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -250,6 +278,24 @@ fun GameSpaceScreen(
                         )
                     }
                 }
+            }
+
+            // Live Real-Time Hardware Canvas Chart (Temp °C & RAM %)
+            item(key = "gs_live_chart") {
+                OledTelemetryHistoryChart(
+                    samples = telemetryHistory,
+                    currentTempC = telemetry.batteryTempC,
+                    currentRamPercent = telemetry.ramUsedPercent
+                )
+            }
+
+            // Real Gemini AI Thermal & Performance Advisor Card
+            item(key = "gs_ai_advisor") {
+                OledGamingAiAdvisorCard(
+                    state = gamingAiState,
+                    onAnalyze = onAnalyzeWithAi,
+                    onApplyProfile = onSetGlobalProfile
+                )
             }
 
             // Global Performance Profile Selector + Auto DND
@@ -279,7 +325,7 @@ fun GameSpaceScreen(
                                 val selected = profile == globalProfile
                                 val accent = when (profile) {
                                     GameProfile.PRO_GAMER -> ProCrimson
-                                    GameProfile.BALANCED -> Color(0xFF38BDF8)
+                                    GameProfile.BALANCED -> ProCyan
                                     GameProfile.BATTERY_SAVER -> ProEmerald
                                 }
                                 Surface(
@@ -367,7 +413,7 @@ fun GameSpaceScreen(
             // Games Carousel Section
             item(key = "gs_library_title") {
                 Text(
-                    text = "THƯ VIỆN TRÒ CHƠI",
+                    text = "THƯ VIỆN TRÒ CHƠI (GẦN ĐÂY NHẤT)",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
                         letterSpacing = 1.4.sp
@@ -421,9 +467,11 @@ fun GameSpaceScreen(
                     ) {
                         items(games, key = { it.packageName }) { game ->
                             val activeProfile = perGameProfiles[game.packageName] ?: globalProfile
+                            val launchCount = appCustomizations[game.packageName]?.launchCount ?: 0
                             OledGameCard(
                                 game = game,
                                 profile = activeProfile,
+                                launchCount = launchCount,
                                 iconPackManager = iconPackManager,
                                 iconPackPkg = iconPackPkg,
                                 monochromeIcons = monochromeIcons,
@@ -510,6 +558,258 @@ fun GameSpaceScreen(
 }
 
 @Composable
+private fun OledTelemetryHistoryChart(
+    samples: List<TelemetrySample>,
+    currentTempC: Float,
+    currentRamPercent: Int
+) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = OledCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, OledBorder, RoundedCornerShape(22.dp))
+            .testTag("gamespace_telemetry_chart")
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "BIỂU ĐỒ CẢM BIẾN THỰC",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.2.sp
+                    ),
+                    color = Color(0xFF94A3B8)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "● ${currentTempC.toInt()}°C",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = ProCrimson
+                    )
+                    Text(
+                        text = "● RAM $currentRamPercent%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = ProCyan
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(106.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                // Subtle horizontal reference grid lines
+                for (i in 0..3) {
+                    val y = h * (i / 3f)
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.08f),
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = 1f
+                    )
+                }
+
+                val pts = if (samples.size >= 2) samples else listOf(
+                    TelemetrySample(0L, currentTempC, currentRamPercent),
+                    TelemetrySample(1L, currentTempC, currentRamPercent)
+                )
+                val stepX = w / (pts.size - 1).coerceAtLeast(1)
+
+                val ramPath = Path()
+                val tempPath = Path()
+                pts.forEachIndexed { idx, s ->
+                    val x = idx * stepX
+                    val ramNorm = (s.ramUsedPercent / 100f).coerceIn(0.05f, 0.98f)
+                    val ramY = h * (1f - ramNorm)
+                    val tempNorm = ((s.tempC - 20f) / 35f).coerceIn(0.05f, 0.98f)
+                    val tempY = h * (1f - tempNorm)
+                    if (idx == 0) {
+                        ramPath.moveTo(x, ramY)
+                        tempPath.moveTo(x, tempY)
+                    } else {
+                        ramPath.lineTo(x, ramY)
+                        tempPath.lineTo(x, tempY)
+                    }
+                }
+
+                drawPath(
+                    path = ramPath,
+                    color = ProCyan,
+                    style = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                drawPath(
+                    path = tempPath,
+                    color = ProCrimson,
+                    style = Stroke(width = 3.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OledGamingAiAdvisorCard(
+    state: UiState<GamingAiAdvice>?,
+    onAnalyze: () -> Unit,
+    onApplyProfile: (GameProfile) -> Unit
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Surface(
+        shape = shape,
+        color = OledCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(listOf(ProCyan.copy(alpha = 0.6f), ProCrimson.copy(alpha = 0.55f))),
+                shape = shape
+            )
+            .testTag("gamespace_ai_advisor_card")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = ProCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "CỐ VẤN AI HIỆU NĂNG",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.1.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = ProCyan
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = ProCyan.copy(alpha = 0.16f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(enabled = state !is UiState.Loading, onClick = onAnalyze)
+                        .testTag("gamespace_ai_analyze_btn")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (state == null) Icons.Rounded.AutoAwesome else Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = ProCyan,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (state == null) "Phân tích ngay" else "Phân tích lại",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+
+            when (state) {
+                null -> {
+                    Text(
+                        text = "Kira AI sẽ đọc nhiệt độ pin, mức RAM và độ trễ mạng hiện tại để đề xuất chế độ chơi game tối ưu cho thiết bị của bạn.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
+                is UiState.Loading -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = ProCyan,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Đang phân tích cảm biến với Kira AI…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+                is UiState.Error -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = ProCrimson, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = state.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFFCA5A5)
+                        )
+                    }
+                }
+                is UiState.Success -> {
+                    val advice = state.data
+                    val recommendedEnum = runCatching { GameProfile.valueOf(advice.recommendedProfile) }
+                        .getOrDefault(GameProfile.BALANCED)
+                    Text(
+                        text = advice.headline,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    advice.tips.forEach { tip ->
+                        Text(
+                            text = "• $tip",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFCBD5E1)
+                        )
+                    }
+                    Button(
+                        onClick = { onApplyProfile(recommendedEnum) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ProCyan.copy(alpha = 0.22f),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .border(1.dp, ProCyan.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .testTag("gamespace_ai_apply_profile_btn")
+                    ) {
+                        Text("Áp dụng chế độ ${recommendedEnum.displayName}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun OledTelemetryCard(
     icon: ImageVector,
     label: String,
@@ -567,6 +867,7 @@ private fun OledTelemetryCard(
 private fun OledGameCard(
     game: InstalledAppInfo,
     profile: GameProfile,
+    launchCount: Int,
     iconPackManager: IconPackManager,
     iconPackPkg: String,
     monochromeIcons: Boolean,
@@ -577,7 +878,7 @@ private fun OledGameCard(
     val shape = RoundedCornerShape(26.dp)
     Box(
         modifier = Modifier
-            .width(230.dp)
+            .width(234.dp)
             .clip(shape)
             .background(
                 Brush.verticalGradient(
@@ -602,20 +903,29 @@ private fun OledGameCard(
                     iconShape = iconShape,
                     size = 56.dp
                 )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = OledBlack,
-                    modifier = Modifier
-                        .border(1.dp, OledBorder, RoundedCornerShape(50))
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onCycleProfile)
-                ) {
-                    Text(
-                        text = profile.displayName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ProEmerald,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = OledBlack,
+                        modifier = Modifier
+                            .border(1.dp, OledBorder, RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onCycleProfile)
+                    ) {
+                        Text(
+                            text = profile.displayName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ProEmerald,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                    if (launchCount > 0) {
+                        Text(
+                            text = "$launchCount lượt chơi",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
                 }
             }
 

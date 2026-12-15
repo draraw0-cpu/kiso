@@ -27,12 +27,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,25 +63,41 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.IconPackManager
+import com.example.model.AppCustomization
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
+import com.example.model.KiraAiUiState
 import com.example.model.SpotlightResult
 import com.example.ui.components.KiraOsAppTile
 
+private val QuickAiPrompts = listOf(
+    "Bật chế độ tối",
+    "Mở Game Space",
+    "Chuyển chế độ 1 tay",
+    "Mẹo tiết kiệm pin Android"
+)
+
 /**
- * Instant Spotlight Search Overlay (Swipe Down).
- * Supports diacritic-insensitive Vietnamese app search, instant Math, Unit Conversion, OS Commands & Web Search.
+ * Spotlight 5.0 + Kira Intelligence AI Overlay (Swipe Down / Search Pill).
+ * Combines instant diacritic-insensitive Vietnamese app search, Math, Unit Conversion,
+ * OS Commands, and live streaming Firebase AI Logic (Gemini) Q&A with 1-tap OS actions.
  */
 @Composable
 fun SpotlightOverlay(
     query: String,
     results: List<SpotlightResult>,
+    aiState: KiraAiUiState,
     isActive: Boolean,
+    appCustomizations: Map<String, AppCustomization>,
+    badgeCounts: Map<String, Int>,
+    showBadges: Boolean,
     iconShape: IconShapeStyle,
     iconPackManager: IconPackManager,
     iconPackPkg: String,
     monochromeIcons: Boolean,
     onQueryChange: (String) -> Unit,
+    onAskAi: (String) -> Unit,
+    onClearAi: () -> Unit,
     onLaunchApp: (InstalledAppInfo) -> Unit,
     onRunCommand: (String) -> Unit,
     onWebSearch: (String) -> Unit,
@@ -96,7 +120,7 @@ fun SpotlightOverlay(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
         modifier = modifier
             .fillMaxSize()
             .testTag("spotlight_overlay")
@@ -108,7 +132,7 @@ fun SpotlightOverlay(
                 .windowInsetsPadding(WindowInsets.ime)
                 .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            // Spotlight Input Pill
+            // Spotlight & Kira AI Input Pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -116,13 +140,33 @@ fun SpotlightOverlay(
             ) {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = onQueryChange,
-                    placeholder = { Text("Tìm ứng dụng, tính 245*18, 50usd…") },
+                    onValueChange = { next ->
+                        onQueryChange(next)
+                        if (next.isBlank() && aiState !is KiraAiUiState.Idle) {
+                            onClearAi()
+                        }
+                    },
+                    placeholder = { Text("Tìm ứng dụng, phép tính hoặc hỏi Kira AI…") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { onQueryChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Xóa")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (query.isNotBlank()) {
+                                IconButton(
+                                    onClick = { onAskAi(query) },
+                                    modifier = Modifier.testTag("spotlight_ask_ai_icon_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = "Hỏi Kira AI",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    onQueryChange("")
+                                    onClearAi()
+                                }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Xóa")
+                                }
                             }
                         }
                     },
@@ -131,12 +175,11 @@ fun SpotlightOverlay(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = {
                         val firstApp = appMatches.firstOrNull()
-                        if (firstApp != null) {
+                        if (firstApp != null && !query.contains(" ")) {
                             onDismiss()
                             onLaunchApp(firstApp)
                         } else if (query.isNotBlank()) {
-                            onDismiss()
-                            onWebSearch(query)
+                            onAskAi(query)
                         }
                     }),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -163,7 +206,48 @@ fun SpotlightOverlay(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            // Quick AI Prompt Chips when query is empty & AI idle
+            if (query.isBlank() && aiState is KiraAiUiState.Idle) {
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
+                ) {
+                    items(QuickAiPrompts) { suggestion ->
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    onQueryChange(suggestion)
+                                    onAskAi(suggestion)
+                                }
+                                .testTag("spotlight_ai_chip_${suggestion.hashCode()}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = suggestion,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Horizontal Row of Matched Apps for 1-Tap Launch
             if (appMatches.isNotEmpty()) {
@@ -171,13 +255,15 @@ fun SpotlightOverlay(
                     text = "Ứng dụng",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
                 )
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
                 ) {
                     items(appMatches, key = { it.packageName }) { app ->
+                        val badge = if (showBadges) badgeCounts[app.packageName] ?: 0 else 0
+                        val locked = appCustomizations[app.packageName]?.lockedWithPin == true
                         Box(
                             modifier = Modifier
                                 .width(72.dp)
@@ -196,19 +282,48 @@ fun SpotlightOverlay(
                                 iconShape = iconShape,
                                 iconSize = 50.dp,
                                 showLabel = true,
-                                onWallpaper = false
+                                onWallpaper = false,
+                                badgeCount = badge,
+                                isLocked = locked
                             )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Math, Unit Conversion, Commands & Web Search Results
+            // Streaming Kira AI Card + Math, Unit Conversion, Commands & Web Search
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 18.dp),
                 modifier = Modifier.weight(1f)
             ) {
+                // Live Kira AI Streaming Response Card
+                if (aiState !is KiraAiUiState.Idle) {
+                    item(key = "kira_ai_card") {
+                        KiraAiResponseCard(
+                            state = aiState,
+                            onRunCommand = { cmd ->
+                                onDismiss()
+                                onRunCommand(cmd)
+                            },
+                            onRetry = { if (query.isNotBlank()) onAskAi(query) },
+                            onDismissCard = onClearAi
+                        )
+                    }
+                } else if (query.trim().length >= 2) {
+                    item(key = "kira_ai_trigger") {
+                        SpotlightCardRow(
+                            icon = Icons.Rounded.AutoAwesome,
+                            title = "Hỏi Kira AI: \"${query.trim()}\"",
+                            subtitle = "Trả lời nhanh & điều khiển launcher bằng tiếng Việt",
+                            highlighted = true,
+                            onClick = { onAskAi(query) },
+                            testTag = "spotlight_ask_ai_row"
+                        )
+                    }
+                }
+
                 items(nonAppResults) { item ->
                     when (item) {
                         is SpotlightResult.MathAnswer -> {
@@ -262,12 +377,158 @@ fun SpotlightOverlay(
 }
 
 @Composable
+private fun KiraAiResponseCard(
+    state: KiraAiUiState,
+    onRunCommand: (String) -> Unit,
+    onRetry: () -> Unit,
+    onDismissCard: () -> Unit
+) {
+    val shape = RoundedCornerShape(24.dp)
+    val borderBrush = Brush.linearGradient(
+        listOf(
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
+        )
+    )
+
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.25.dp, borderBrush, shape)
+            .testTag("spotlight_ai_response_card")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Kira Intelligence",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismissCard,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Ẩn trả lời AI",
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            when (state) {
+                is KiraAiUiState.Loading -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = "Kira AI đang suy nghĩ…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                is KiraAiUiState.Streaming -> {
+                    Text(
+                        text = state.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                is KiraAiUiState.Success -> {
+                    Text(
+                        text = state.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    state.suggestedAction?.let { action ->
+                        Button(
+                            onClick = { onRunCommand(action.commandId) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.testTag("spotlight_ai_action_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(action.label)
+                        }
+                    }
+                }
+                is KiraAiUiState.Error -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = state.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = onRetry,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.testTag("spotlight_ai_retry_btn")
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Thử lại")
+                    }
+                }
+                is KiraAiUiState.Idle -> Unit
+            }
+        }
+    }
+}
+
+@Composable
 private fun SpotlightCardRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
     highlighted: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    testTag: String = ""
 ) {
     val shape = RoundedCornerShape(20.dp)
     Surface(
@@ -282,6 +543,7 @@ private fun SpotlightCardRow(
             )
             .clip(shape)
             .clickable(onClick = onClick)
+            .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

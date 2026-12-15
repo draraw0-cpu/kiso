@@ -5,13 +5,20 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,7 +51,7 @@ import com.example.ui.theme.shapeForIconStyle
 
 /**
  * Frame-0 Icon Renderer backed by synchronous O(1) LruCache lookup.
- * Eliminates blank gray letter flashing and Hardware Bitmap crashes completely.
+ * Supports real OS Notification Badges and subtle PIN-Lock indicators.
  */
 @Composable
 fun KiraAppIconGraphic(
@@ -54,13 +61,14 @@ fun KiraAppIconGraphic(
     monochrome: Boolean,
     iconShape: IconShapeStyle,
     size: Dp,
+    badgeCount: Int = 0,
+    isLocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val tintArgb = MaterialTheme.colorScheme.onPrimaryContainer.toArgb()
     val bgArgb = MaterialTheme.colorScheme.primaryContainer.toArgb()
     val shape = remember(iconShape) { shapeForIconStyle(iconShape) }
 
-    // Synchronous O(1) Frame-0 cache hit
     val cachedNow = iconPackManager.getCachedIcon(
         packageName = app.packageName,
         iconPackPkg = iconPackPkg,
@@ -73,7 +81,6 @@ fun KiraAppIconGraphic(
         mutableStateOf<ImageBitmap?>(cachedNow)
     }
 
-    // Observe batch pre-warm bumps only when not yet cached
     if (cachedNow == null && asyncBitmap == null) {
         val version by iconPackManager.cacheVersion.collectAsStateWithLifecycle()
         LaunchedEffect(app.packageName, iconPackPkg, monochrome, tintArgb, bgArgb, version) {
@@ -90,38 +97,95 @@ fun KiraAppIconGraphic(
 
     val bitmap = cachedNow ?: asyncBitmap
 
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(size)
-            .clip(shape)
-            .background(
-                if (bitmap == null) MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
-                else Color.Transparent
+    Box(modifier = modifier.size(size)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .background(
+                    if (bitmap == null) MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+                    else Color.Transparent
+                )
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = app.label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    text = app.label.take(1).uppercase(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // Real OS Notification Badge (iOS / HyperOS style crimson pill)
+        if (badgeCount > 0) {
+            NotificationBadgePill(
+                count = badgeCount,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 3.dp, y = (-3).dp)
             )
-    ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = app.label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Text(
-                text = app.label.take(1).uppercase(),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        }
+
+        // Subtle App Lock indicator in bottom-right corner
+        if (isLocked) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 2.dp, y = 2.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF0F172A))
+                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = "Đã khóa PIN",
+                    tint = Color.White,
+                    modifier = Modifier.size(10.dp)
+                )
+            }
         }
     }
 }
 
-/**
- * Clean OS App Icon Tile with optical drop shadow behind label text for crisp legibility
- * over any bright or dark wallpaper.
- */
+@Composable
+fun NotificationBadgePill(
+    count: Int,
+    modifier: Modifier = Modifier
+) {
+    val label = if (count > 99) "99+" else count.toString()
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+            .clip(CircleShape)
+            .background(Color(0xFFFF3B5C))
+            .border(1.2.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+            .padding(horizontal = 4.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 11.sp
+            ),
+            color = Color.White,
+            maxLines = 1
+        )
+    }
+}
+
 @Composable
 fun KiraOsAppTile(
     app: InstalledAppInfo,
@@ -132,6 +196,8 @@ fun KiraOsAppTile(
     iconSize: Dp,
     showLabel: Boolean,
     onWallpaper: Boolean = true,
+    badgeCount: Int = 0,
+    isLocked: Boolean = false,
     pressed: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -159,7 +225,9 @@ fun KiraOsAppTile(
             iconPackPkg = iconPackPkg,
             monochrome = monochrome,
             iconShape = iconShape,
-            size = iconSize
+            size = iconSize,
+            badgeCount = badgeCount,
+            isLocked = isLocked
         )
         if (showLabel) {
             Spacer(modifier = Modifier.height(6.dp))
