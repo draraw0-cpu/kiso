@@ -53,6 +53,10 @@ service cloud.firestore {
       return val is string && val in ['BALANCED', 'PRO_GAMER', 'BATTERY_SAVER'];
     }
 
+    function isValidVisualSkin(val) {
+      return val is string && val in ['LIQUID_GLASS', 'MATERIAL_PURE', 'CYBER_MONO', 'NIAGARA_FLOW'];
+    }
+
     function isValidStringList(val, maxLen) {
       return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is string);
     }
@@ -126,6 +130,23 @@ service cloud.firestore {
              data.name is string && data.name.size() >= 1 && data.name.size() <= 32 &&
              isValidAccentTag(data.accentTag) &&
              isValidStringList(data.packages, 24) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLayoutBackup(data, userId) {
+      return data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 48 &&
+             isValidVisualSkin(data.visualSkin) &&
+             data.gridColumns is int && data.gridColumns >= 4 && data.gridColumns <= 5 &&
+             isValidIconShape(data.iconShape) &&
+             data.iconScale is number && data.iconScale >= 0.8 && data.iconScale <= 1.3 &&
+             data.showLabels is bool &&
+             data.glassOpacity is number && data.glassOpacity >= 0.1 && data.glassOpacity <= 0.95 &&
+             data.wallpaperId is string && data.wallpaperId.size() >= 1 && data.wallpaperId.size() <= 500 &&
+             isValidStringList(data.dockPackages, 5) &&
+             data.slotsJson is string && data.slotsJson.size() <= 24000 &&
+             data.slotCount is int && data.slotCount >= 0 && data.slotCount <= 120 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -269,6 +290,40 @@ service cloud.firestore {
                        );
 
       allow delete: if isOwner(userId) && isValidId(folderId);
+    }
+
+    match /users/{userId}/layoutBackups/{backupId} {
+      allow get: if isOwner(userId) && isValidId(backupId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(backupId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'visualSkin', 'gridColumns', 'iconShape', 'iconScale',
+                         'showLabels', 'glassOpacity', 'wallpaperId', 'dockPackages',
+                         'slotsJson', 'slotCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'visualSkin', 'gridColumns', 'iconShape', 'iconScale',
+                         'showLabels', 'glassOpacity', 'wallpaperId', 'dockPackages',
+                         'slotsJson', 'slotCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLayoutBackup(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(backupId) &&
+                       isValidLayoutBackup(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'visualSkin', 'gridColumns', 'iconShape', 'iconScale',
+                           'showLabels', 'glassOpacity', 'wallpaperId', 'dockPackages',
+                           'slotsJson', 'slotCount', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(backupId);
     }
   }
 }

@@ -10,19 +10,26 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppCustomization
+import com.example.model.BuiltInWidgetType
+import com.example.model.CountdownEvent
 import com.example.model.DarkModeOption
+import com.example.model.FreeCellGridEngine
 import com.example.model.GameProfile
+import com.example.model.GameSessionRecord
 import com.example.model.GestureAction
+import com.example.model.HomeGridSlot
 import com.example.model.IconShapeStyle
+import com.example.model.KiraVisualSkin
 import com.example.model.LauncherConfig
 import com.example.model.ThemeStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
 import org.json.JSONObject
 
 enum class HomeLayoutMode(val displayName: String, val subtitle: String) {
-    CLASSIC_GRID("Lưới OS", "Lưới ứng dụng kéo thả tự do, thư mục kính mờ & hình nền gốc"),
+    CLASSIC_GRID("Lưới tự do", "Đặt biểu tượng và widget ở bất kỳ ô nào, chừa khoảng thở cho hình nền"),
     KIRA_FLOW("Dòng chảy 1 tay", "Danh sách yêu thích gọn tầm ngón cái kèm thanh trượt A–Z")
 }
 
@@ -48,7 +55,7 @@ private val Context.kiraLocalDataStore by preferencesDataStore(name = "kira_os_v
 
 /**
  * Local-First DataStore cache for instant (<50ms) zero-spinner Home rendering
- * plus Kira Launcher 5.0 per-app customizations, Liquid Glass tuning, badges, media & multi-gesture prefs.
+ * plus Kira OS Launcher 6.0 visual skins, Free-Cell Grid slots, built-in widgets & customizations.
  */
 class LocalLauncherPrefs(context: Context) {
 
@@ -90,6 +97,16 @@ class LocalLauncherPrefs(context: Context) {
         val SHOW_QUICK_EDGE_HANDLE = booleanPreferencesKey("v5_show_quick_edge_handle")
         val TWO_FINGER_UP_ACTION = stringPreferencesKey("v5_two_finger_up_action")
         val EXTRA_HOME_PAGES = intPreferencesKey("v5_extra_home_pages")
+
+        // v6.0 additions (Phase 1 + Phase 2/3)
+        val VISUAL_SKIN = stringPreferencesKey("v6_visual_skin")
+        val HOME_GRID_SLOTS_JSON = stringPreferencesKey("v6_home_grid_slots_json")
+        val SHOW_HOME_SEARCH_PILL = booleanPreferencesKey("v6_show_home_search_pill")
+        val GAME_SESSIONS_JSON = stringPreferencesKey("v6_game_sessions_json")
+
+        // v6.5 Ultimate additions
+        val COUNTDOWN_EVENTS_JSON = stringPreferencesKey("v65_countdown_events_json")
+        val WORLD_CLOCK_PRESET_INDEX = intPreferencesKey("v65_world_clock_preset_idx")
     }
 
     val hostedWidgets: Flow<List<HostedWidgetSpec>> = appContext.kiraLocalDataStore.data.map { prefs ->
@@ -99,6 +116,31 @@ class LocalLauncherPrefs(context: Context) {
     val homeLayoutMode: Flow<HomeLayoutMode> = appContext.kiraLocalDataStore.data.map { prefs ->
         val raw = prefs[Keys.LAYOUT_MODE]
         HomeLayoutMode.entries.firstOrNull { it.name == raw } ?: HomeLayoutMode.CLASSIC_GRID
+    }
+
+    val visualSkin: Flow<KiraVisualSkin> = appContext.kiraLocalDataStore.data.map { prefs ->
+        val raw = prefs[Keys.VISUAL_SKIN]
+        KiraVisualSkin.entries.firstOrNull { it.name == raw } ?: KiraVisualSkin.LIQUID_GLASS
+    }
+
+    val homeGridSlots: Flow<List<HomeGridSlot>> = appContext.kiraLocalDataStore.data.map { prefs ->
+        FreeCellGridEngine.deserializeSlots(prefs[Keys.HOME_GRID_SLOTS_JSON].orEmpty())
+    }
+
+    val showHomeSearchPill: Flow<Boolean> = appContext.kiraLocalDataStore.data.map { prefs ->
+        prefs[Keys.SHOW_HOME_SEARCH_PILL] ?: true
+    }
+
+    val gameSessions: Flow<List<GameSessionRecord>> = appContext.kiraLocalDataStore.data.map { prefs ->
+        parseGameSessions(prefs[Keys.GAME_SESSIONS_JSON].orEmpty())
+    }
+
+    val countdownEvents: Flow<List<CountdownEvent>> = appContext.kiraLocalDataStore.data.map { prefs ->
+        parseCountdownEvents(prefs[Keys.COUNTDOWN_EVENTS_JSON].orEmpty())
+    }
+
+    val worldClockPresetIndex: Flow<Int> = appContext.kiraLocalDataStore.data.map { prefs ->
+        (prefs[Keys.WORLD_CLOCK_PRESET_INDEX] ?: 0).coerceAtLeast(0)
     }
 
     val selectedIconPack: Flow<String> = appContext.kiraLocalDataStore.data.map { prefs ->
@@ -122,7 +164,7 @@ class LocalLauncherPrefs(context: Context) {
     }
 
     val glassOpacity: Flow<Float> = appContext.kiraLocalDataStore.data.map { prefs ->
-        (prefs[Keys.GLASS_OPACITY] ?: 0.34f).coerceIn(0.16f, 0.72f)
+        (prefs[Keys.GLASS_OPACITY] ?: 0.30f).coerceIn(0.14f, 0.72f)
     }
 
     val showNotificationBadges: Flow<Boolean> = appContext.kiraLocalDataStore.data.map { prefs ->
@@ -133,8 +175,9 @@ class LocalLauncherPrefs(context: Context) {
         prefs[Keys.SHOW_LIVE_MEDIA_CAPSULE] ?: true
     }
 
+    // Default OFF in v6.0 for a clean, clutter-free Home canvas (opt-in inside Studio)
     val showQuickEdgeHandle: Flow<Boolean> = appContext.kiraLocalDataStore.data.map { prefs ->
-        prefs[Keys.SHOW_QUICK_EDGE_HANDLE] ?: true
+        prefs[Keys.SHOW_QUICK_EDGE_HANDLE] ?: false
     }
 
     val twoFingerUpAction: Flow<GestureAction> = appContext.kiraLocalDataStore.data.map { prefs ->
@@ -307,7 +350,8 @@ class LocalLauncherPrefs(context: Context) {
                     hideLabel = obj.optBoolean("hideLabel", false),
                     lockedWithPin = obj.optBoolean("locked", false),
                     launchCount = obj.optInt("count", 0),
-                    lastLaunchedAtMs = obj.optLong("lastMs", 0L)
+                    lastLaunchedAtMs = obj.optLong("lastMs", 0L),
+                    swipeUpTarget = obj.optString("swipeUp", "")
                 )
             }
             result
@@ -323,6 +367,7 @@ class LocalLauncherPrefs(context: Context) {
             if (c.lockedWithPin) obj.put("locked", true)
             if (c.launchCount > 0) obj.put("count", c.launchCount)
             if (c.lastLaunchedAtMs > 0L) obj.put("lastMs", c.lastLaunchedAtMs)
+            if (c.swipeUpTarget.isNotBlank()) obj.put("swipeUp", c.swipeUpTarget)
             root.put(pkg, obj)
         }
         return root.toString()
@@ -346,6 +391,66 @@ class LocalLauncherPrefs(context: Context) {
         return specs.joinToString(",") { "${it.widgetId}:${it.sizeTier.name}" }
     }
 
+    suspend fun setVisualSkin(skin: KiraVisualSkin) {
+        appContext.kiraLocalDataStore.edit { prefs -> prefs[Keys.VISUAL_SKIN] = skin.name }
+    }
+
+    suspend fun setShowHomeSearchPill(show: Boolean) {
+        appContext.kiraLocalDataStore.edit { prefs -> prefs[Keys.SHOW_HOME_SEARCH_PILL] = show }
+    }
+
+    suspend fun saveHomeGridSlots(slots: List<HomeGridSlot>) {
+        runCatching {
+            appContext.kiraLocalDataStore.edit { prefs ->
+                prefs[Keys.HOME_GRID_SLOTS_JSON] = FreeCellGridEngine.serializeSlots(slots)
+            }
+        }
+    }
+
+    suspend fun saveCountdownEvents(events: List<CountdownEvent>) {
+        runCatching {
+            appContext.kiraLocalDataStore.edit { prefs ->
+                val arr = JSONArray()
+                events.take(12).forEach { e ->
+                    val obj = JSONObject()
+                    obj.put("id", e.id)
+                    obj.put("title", e.title.take(40))
+                    obj.put("day", e.targetEpochDay)
+                    arr.put(obj)
+                }
+                prefs[Keys.COUNTDOWN_EVENTS_JSON] = arr.toString()
+            }
+        }
+    }
+
+    suspend fun cycleWorldClockPreset(totalPresets: Int) {
+        val safeTotal = totalPresets.coerceAtLeast(1)
+        runCatching {
+            appContext.kiraLocalDataStore.edit { prefs ->
+                val cur = prefs[Keys.WORLD_CLOCK_PRESET_INDEX] ?: 0
+                prefs[Keys.WORLD_CLOCK_PRESET_INDEX] = (cur + 1) % safeTotal
+            }
+        }
+    }
+
+    private fun parseCountdownEvents(raw: String): List<CountdownEvent> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val result = ArrayList<CountdownEvent>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").ifBlank { continue }
+                val title = obj.optString("title", "").ifBlank { continue }
+                val day = obj.optLong("day", 0L)
+                if (day > 0L) {
+                    result.add(CountdownEvent(id = id, title = title, targetEpochDay = day))
+                }
+            }
+            result.sortedBy { it.targetEpochDay }
+        }.getOrDefault(emptyList())
+    }
+
     private fun parsePerGameProfiles(raw: String): Map<String, GameProfile> {
         if (raw.isBlank()) return emptyMap()
         val result = LinkedHashMap<String, GameProfile>()
@@ -361,5 +466,60 @@ class LocalLauncherPrefs(context: Context) {
             }
         }
         return result
+    }
+
+    suspend fun appendGameSession(record: GameSessionRecord) {
+        runCatching {
+            appContext.kiraLocalDataStore.edit { prefs ->
+                val prev = parseGameSessions(prefs[Keys.GAME_SESSIONS_JSON].orEmpty())
+                val next = (listOf(record) + prev).take(15)
+                prefs[Keys.GAME_SESSIONS_JSON] = serializeGameSessions(next)
+            }
+        }
+    }
+
+    private fun parseGameSessions(raw: String): List<GameSessionRecord> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val result = ArrayList<GameSessionRecord>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").ifBlank { continue }
+                val pkg = obj.optString("pkg", "").ifBlank { continue }
+                result.add(
+                    GameSessionRecord(
+                        id = id,
+                        packageName = pkg,
+                        gameLabel = obj.optString("label", pkg),
+                        startedAtMs = obj.optLong("startMs", 0L),
+                        durationMinutes = obj.optInt("mins", 1).coerceAtLeast(1),
+                        startTempC = obj.optDouble("st", 34.0).toFloat(),
+                        endTempC = obj.optDouble("et", 35.0).toFloat(),
+                        startBatteryPercent = obj.optInt("sb", 80),
+                        endBatteryPercent = obj.optInt("eb", 79)
+                    )
+                )
+            }
+            result
+        }.getOrDefault(emptyList())
+    }
+
+    private fun serializeGameSessions(sessions: List<GameSessionRecord>): String {
+        val arr = JSONArray()
+        sessions.forEach { s ->
+            val obj = JSONObject()
+            obj.put("id", s.id)
+            obj.put("pkg", s.packageName)
+            obj.put("label", s.gameLabel)
+            obj.put("startMs", s.startedAtMs)
+            obj.put("mins", s.durationMinutes)
+            obj.put("st", s.startTempC.toDouble())
+            obj.put("et", s.endTempC.toDouble())
+            obj.put("sb", s.startBatteryPercent)
+            obj.put("eb", s.endBatteryPercent)
+            arr.put(obj)
+        }
+        return arr.toString()
     }
 }

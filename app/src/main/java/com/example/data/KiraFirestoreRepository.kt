@@ -4,7 +4,9 @@ import android.content.Context
 import com.example.R
 import com.example.model.AppFolder
 import com.example.model.BuiltInPresets
+import com.example.model.CloudLayoutBackup
 import com.example.model.GameProfile
+import com.example.model.KiraVisualSkin
 import com.example.model.LauncherConfig
 import com.example.model.NoteAccentTag
 import com.example.model.QuickNote
@@ -54,6 +56,9 @@ class KiraFirestoreRepository(private val db: FirebaseFirestore) {
 
     private fun foldersColRef(uid: String) =
         db.collection("users").document(uid).collection("folders")
+
+    private fun layoutBackupsColRef(uid: String) =
+        db.collection("users").document(uid).collection("layoutBackups")
 
     fun observeLauncherConfig(): Flow<LauncherConfig?> = flow {
         val uid = requireUserId()
@@ -423,6 +428,90 @@ class KiraFirestoreRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             require(folderId.isNotBlank())
             val docRef = foldersColRef(uid).document(folderId)
+            docPath = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // ---- Cloud Layout Backups (Kira 6.5 Ultimate) ----
+    fun observeLayoutBackups(): Flow<List<CloudLayoutBackup>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/layoutBackups"
+        emitAll(
+            layoutBackupsColRef(uid)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(CloudLayoutBackup::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveLayoutBackup(
+        name: String,
+        visualSkin: KiraVisualSkin,
+        config: LauncherConfig,
+        glassOpacity: Float,
+        slotsJson: String,
+        slotCount: Int
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/layoutBackups"
+        return try {
+            val uid = requireUserId()
+            val cleanName = name.trim().take(48)
+            require(cleanName.isNotEmpty()) { "Tên bản sao lưu không được để trống" }
+            val safeSlotsJson = slotsJson.take(24000)
+            val docRef = layoutBackupsColRef(uid).document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "name" to cleanName,
+                "visualSkin" to visualSkin.name,
+                "gridColumns" to config.gridColumns.coerceIn(4, 5),
+                "iconShape" to config.iconShape,
+                "iconScale" to config.iconScale.coerceIn(0.8, 1.3),
+                "showLabels" to config.showLabels,
+                "glassOpacity" to glassOpacity.toDouble().coerceIn(0.1, 0.95),
+                "wallpaperId" to config.wallpaperId.ifBlank { "system" }.take(500),
+                "dockPackages" to config.dockPackages.distinct().take(5),
+                "slotsJson" to safeSlotsJson,
+                "slotCount" to slotCount.coerceIn(0, 120),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteLayoutBackup(backupId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/layoutBackups/$backupId"
+        return try {
+            val uid = requireUserId()
+            require(backupId.isNotBlank()) { "Backup ID không hợp lệ" }
+            val docRef = layoutBackupsColRef(uid).document(backupId)
             docPath = docRef.path
             docRef.delete().await()
             Result.success(Unit)

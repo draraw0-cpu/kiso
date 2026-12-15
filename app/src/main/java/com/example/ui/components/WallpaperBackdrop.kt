@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.ui.theme.LocalWallpaperContrast
 
 /**
  * Clean OS Wallpaper Backdrop.
@@ -66,16 +67,19 @@ fun WallpaperBackdrop(
             }
         }
 
-        // Ultra-refined optical edge scrims (top status/clock + bottom dock) — never washes out the center wallpaper
+        // Ultra-refined optical edge scrims — lighten automatically on bright wallpapers via WallpaperColors
+        val supportsDarkText = wallpaperId == "system" && LocalWallpaperContrast.current.supportsDarkText
+        val topAlpha = if (supportsDarkText) 0.06f else 0.24f
+        val bottomAlpha = if (supportsDarkText) 0.08f else 0.30f
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.28f),
+                        0.0f to Color.Black.copy(alpha = topAlpha),
                         0.18f to Color.Transparent,
                         0.76f to Color.Transparent,
-                        1.0f to Color.Black.copy(alpha = 0.34f)
+                        1.0f to Color.Black.copy(alpha = bottomAlpha)
                     )
                 )
         )

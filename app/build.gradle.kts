@@ -63,7 +63,24 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all { test ->
+        val sdkRelPath =
+          ".m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7"
+        val localSdkDir =
+          listOf(
+            file("${System.getProperty("user.home")}/$sdkRelPath"),
+            file("/home/appuser/$sdkRelPath")
+          ).firstOrNull { it.exists() }
+        if (localSdkDir != null) {
+          test.systemProperty("robolectric.offline", "true")
+          test.systemProperty("robolectric.dependency.dir", localSdkDir.absolutePath)
+        }
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true

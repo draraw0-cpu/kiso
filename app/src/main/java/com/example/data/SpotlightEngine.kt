@@ -11,8 +11,9 @@ object SpotlightEngine {
     private val numberFormat = DecimalFormat("#,##0.####")
 
     private val quickCommands = listOf(
+        SpotlightResult.QuickCommand("ai_organize_home", "AI Tự động Sắp xếp Home", "Kira AI gom nhóm thư mục & tối ưu thanh Dock"),
         SpotlightResult.QuickCommand("gamespace", "Không gian Trò chơi Pro", "Cảm biến nhiệt, RAM, Hz, Ping & thư viện game"),
-        SpotlightResult.QuickCommand("customizer", "Cài đặt & Tùy biến Kira", "Gói Icon Pack, chủ đề, bố cục & ứng dụng ẩn"),
+        SpotlightResult.QuickCommand("customizer", "Cài đặt & Tùy biến Kira", "Gói Icon Pack, sao lưu đám mây, bố cục & ứng dụng ẩn"),
         SpotlightResult.QuickCommand("wallpaper", "Đổi hình nền hệ thống", "Mở bộ chọn hình nền & hình nền động gốc"),
         SpotlightResult.QuickCommand("toggle_dark", "Chuyển giao diện Sáng / Tối", "Đổi tức thì giữa nền sáng và OLED tối"),
         SpotlightResult.QuickCommand("default_home", "Đặt làm Launcher mặc định", "Chọn Kira làm màn hình chính hệ thống")

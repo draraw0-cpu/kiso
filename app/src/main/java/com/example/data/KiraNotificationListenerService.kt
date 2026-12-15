@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -12,20 +13,24 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.model.ActiveMediaState
+import com.example.model.ActiveNotificationItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Shared reactive bridge between KiraNotificationListenerService and Compose UI.
- * Exposes real unread notification badges, latest notification snippet per app,
- * and active Android MediaSession playback state + transport controls.
+ * Kira OS Launcher 6.0 Reactive System Bridge:
+ * - Real unread notification counts + interactive notification items (tap to open PendingIntent, swipe/tap to dismiss)
+ * - Real active MediaSession metadata, duration/position scrubber & seekTo() transport control
  */
 object LiveSystemBridge {
 
@@ -35,6 +40,9 @@ object LiveSystemBridge {
     private val _latestPreviews = MutableStateFlow<Map<String, String>>(emptyMap())
     val latestPreviews: StateFlow<Map<String, String>> = _latestPreviews.asStateFlow()
 
+    private val _notificationsByPackage = MutableStateFlow<Map<String, List<ActiveNotificationItem>>>(emptyMap())
+    val notificationsByPackage: StateFlow<Map<String, List<ActiveNotificationItem>>> = _notificationsByPackage.asStateFlow()
+
     private val _activeMedia = MutableStateFlow<ActiveMediaState?>(null)
     val activeMedia: StateFlow<ActiveMediaState?> = _activeMedia.asStateFlow()
 
@@ -43,6 +51,11 @@ object LiveSystemBridge {
 
     @Volatile
     private var activeMediaController: MediaController? = null
+
+    @Volatile
+    private var serviceRef: WeakReference<KiraNotificationListenerService>? = null
+
+    private val pendingIntentsByKey = ConcurrentHashMap<String, PendingIntent>()
 
     fun isNotificationAccessEnabled(context: Context): Boolean {
         return runCatching {
@@ -63,11 +76,17 @@ object LiveSystemBridge {
         }
     }
 
+    internal fun attachService(service: KiraNotificationListenerService?) {
+        serviceRef = service?.let { WeakReference(it) }
+    }
+
     internal fun setConnected(connected: Boolean) {
         _listenerConnected.value = connected
         if (!connected) {
             _badgeCounts.value = emptyMap()
             _latestPreviews.value = emptyMap()
+            _notificationsByPackage.value = emptyMap()
+            pendingIntentsByKey.clear()
             _activeMedia.value = null
             activeMediaController = null
         }
@@ -75,15 +94,36 @@ object LiveSystemBridge {
 
     internal fun updateNotifications(
         counts: Map<String, Int>,
-        previews: Map<String, String>
+        previews: Map<String, String>,
+        itemsByPackage: Map<String, List<ActiveNotificationItem>>,
+        intentsByKey: Map<String, PendingIntent>
     ) {
+        pendingIntentsByKey.clear()
+        pendingIntentsByKey.putAll(intentsByKey)
         _badgeCounts.value = counts
         _latestPreviews.value = previews
+        _notificationsByPackage.value = itemsByPackage
     }
 
     internal fun updateMediaSession(controller: MediaController?, state: ActiveMediaState?) {
         activeMediaController = controller
         _activeMedia.value = state
+    }
+
+    fun openNotification(key: String): Boolean {
+        val pi = pendingIntentsByKey[key] ?: return false
+        return runCatching {
+            pi.send()
+            true
+        }.getOrDefault(false)
+    }
+
+    fun dismissNotification(key: String): Boolean {
+        val svc = serviceRef?.get() ?: return false
+        return runCatching {
+            svc.cancelNotification(key)
+            true
+        }.getOrDefault(false)
     }
 
     fun toggleMediaPlayPause() {
@@ -101,6 +141,18 @@ object LiveSystemBridge {
 
     fun skipMediaPrevious() {
         runCatching { activeMediaController?.transportControls?.skipToPrevious() }
+    }
+
+    fun seekMediaTo(positionMs: Long) {
+        val controller = activeMediaController ?: return
+        val safePos = positionMs.coerceAtLeast(0L)
+        runCatching {
+            controller.transportControls.seekTo(safePos)
+            _activeMedia.value = _activeMedia.value?.copy(
+                positionMs = safePos,
+                lastUpdateElapsedMs = SystemClock.elapsedRealtime()
+            )
+        }
     }
 }
 
@@ -133,6 +185,7 @@ class KiraNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        LiveSystemBridge.attachService(this)
         LiveSystemBridge.setConnected(true)
         refreshNotifications()
         setupMediaObserver()
@@ -141,11 +194,13 @@ class KiraNotificationListenerService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         teardownMediaObserver()
+        LiveSystemBridge.attachService(null)
         LiveSystemBridge.setConnected(false)
     }
 
     override fun onDestroy() {
         teardownMediaObserver()
+        LiveSystemBridge.attachService(null)
         super.onDestroy()
     }
 
@@ -162,32 +217,49 @@ class KiraNotificationListenerService : NotificationListenerService() {
             val active = activeNotifications ?: emptyArray()
             val counts = HashMap<String, Int>()
             val previews = HashMap<String, String>()
-            for (sbn in active) {
+            val itemsMap = HashMap<String, MutableList<ActiveNotificationItem>>()
+            val intentsMap = HashMap<String, PendingIntent>()
+
+            val sorted = active.sortedByDescending { it.postTime }
+            for (sbn in sorted) {
                 val pkg = sbn.packageName ?: continue
                 if (pkg == packageName) continue
                 val n = sbn.notification ?: continue
-                // Skip ongoing silent system notifications and group summaries for clean badge counts
                 val isOngoing = (n.flags and Notification.FLAG_ONGOING_EVENT) != 0
                 val isGroupSummary = (n.flags and Notification.FLAG_GROUP_SUMMARY) != 0
                 if (isOngoing || isGroupSummary) continue
 
                 counts[pkg] = (counts[pkg] ?: 0) + 1
-                if (!previews.containsKey(pkg)) {
-                    val extras = n.extras
-                    val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-                    val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-                    val snippet = when {
-                        title.isNotEmpty() && text.isNotEmpty() -> "$title: $text"
-                        text.isNotEmpty() -> text
-                        title.isNotEmpty() -> title
-                        else -> ""
-                    }
-                    if (snippet.isNotEmpty()) {
-                        previews[pkg] = snippet.take(90)
-                    }
+                val extras = n.extras
+                val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+                val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+                val snippet = when {
+                    title.isNotEmpty() && text.isNotEmpty() -> "$title: $text"
+                    text.isNotEmpty() -> text
+                    title.isNotEmpty() -> title
+                    else -> ""
+                }
+                if (snippet.isNotEmpty() && !previews.containsKey(pkg)) {
+                    previews[pkg] = snippet.take(90)
+                }
+
+                val list = itemsMap.getOrPut(pkg) { mutableListOf() }
+                if (list.size < 4 && (title.isNotEmpty() || text.isNotEmpty())) {
+                    val key = sbn.key ?: "${pkg}_${sbn.id}_${sbn.postTime}"
+                    list.add(
+                        ActiveNotificationItem(
+                            key = key,
+                            packageName = pkg,
+                            title = title.ifEmpty { "Thông báo mới" },
+                            text = text.ifEmpty { title },
+                            timestampMs = sbn.postTime,
+                            isClearable = sbn.isClearable
+                        )
+                    )
+                    n.contentIntent?.let { intentsMap[key] = it }
                 }
             }
-            LiveSystemBridge.updateNotifications(counts, previews)
+            LiveSystemBridge.updateNotifications(counts, previews, itemsMap, intentsMap)
         }
     }
 
@@ -240,7 +312,8 @@ class KiraNotificationListenerService : NotificationListenerService() {
             LiveSystemBridge.updateMediaSession(null, null)
             return
         }
-        val stateCode = controller.playbackState?.state ?: PlaybackState.STATE_NONE
+        val playback = controller.playbackState
+        val stateCode = playback?.state ?: PlaybackState.STATE_NONE
         if (stateCode == PlaybackState.STATE_NONE || stateCode == PlaybackState.STATE_STOPPED) {
             LiveSystemBridge.updateMediaSession(null, null)
             return
@@ -253,6 +326,11 @@ class KiraNotificationListenerService : NotificationListenerService() {
             LiveSystemBridge.updateMediaSession(null, null)
             return
         }
+        val durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
+        val posMs = playback?.position?.coerceAtLeast(0L) ?: 0L
+        val speed = playback?.playbackSpeed?.takeIf { it > 0f } ?: 1f
+        val updatedAt = playback?.lastPositionUpdateTime?.takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
+
         val rawArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
         val safeArt = rawArt?.let { toSafeSquareThumb(it, 96) }
@@ -264,7 +342,11 @@ class KiraNotificationListenerService : NotificationListenerService() {
                 artist = artist.ifEmpty { controller.packageName.substringAfterLast('.') },
                 packageName = controller.packageName,
                 isPlaying = stateCode == PlaybackState.STATE_PLAYING,
-                albumArt = safeArt
+                albumArt = safeArt,
+                durationMs = durationMs,
+                positionMs = posMs,
+                playbackSpeed = speed,
+                lastUpdateElapsedMs = updatedAt
             )
         )
     }

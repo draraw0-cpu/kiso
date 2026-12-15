@@ -23,14 +23,21 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -58,6 +66,8 @@ import com.example.data.KiraAppWidgetController
 import com.example.model.DeviceTelemetry
 import com.example.model.NoteAccentTag
 import com.example.model.QuickNote
+import com.example.model.SmartShelfBriefing
+import com.example.model.UiState
 import com.example.ui.components.HostedSystemWidgetCard
 
 /**
@@ -70,6 +80,9 @@ fun KiraSmartShelfPage(
     hostedWidgets: List<HostedWidgetSpec>,
     widgetController: KiraAppWidgetController,
     quickNotes: List<QuickNote>,
+    briefingState: UiState<SmartShelfBriefing>? = null,
+    onRefreshBriefing: () -> Unit = {},
+    onRunBriefingCommand: (String) -> Unit = {},
     onAddSystemWidget: () -> Unit,
     onCycleWidgetSize: (HostedWidgetSpec) -> Unit,
     onRemoveSystemWidget: (Int) -> Unit,
@@ -198,6 +211,15 @@ fun KiraSmartShelfPage(
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+
+        // Kira AI 2.0 Contextual Briefing Card
+        item(key = "shelf_ai_briefing") {
+            KiraAiBriefingCard(
+                briefingState = briefingState,
+                onRefresh = onRefreshBriefing,
+                onRunCommand = onRunBriefingCommand
+            )
         }
 
         // Hosted real Android Widgets
@@ -408,3 +430,153 @@ private fun ShelfQuickTile(
         }
     }
 }
+
+@Composable
+private fun KiraAiBriefingCard(
+    briefingState: UiState<SmartShelfBriefing>?,
+    onRefresh: () -> Unit,
+    onRunCommand: (String) -> Unit
+) {
+    val shape = RoundedCornerShape(26.dp)
+    val borderBrush = Brush.linearGradient(
+        listOf(
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.60f),
+            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.42f)
+        )
+    )
+
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.2.dp, borderBrush, shape)
+            .testTag("shelf_ai_briefing_card")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Kira AI Briefing",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Tóm tắt ngữ cảnh theo pin, nhiệt độ & ghi chú",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (briefingState is UiState.Success || briefingState is UiState.Error) {
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.size(34.dp).testTag("shelf_briefing_refresh_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Làm mới tóm tắt AI",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            when (briefingState) {
+                null -> {
+                    FilledTonalButton(
+                        onClick = onRefresh,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("shelf_briefing_generate_btn")
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Tạo tóm tắt ngữ cảnh với Kira AI")
+                    }
+                }
+                is UiState.Loading -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = "Kira AI đang tổng hợp trạng thái thiết bị…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                is UiState.Error -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = briefingState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                is UiState.Success -> {
+                    val data = briefingState.data
+                    Text(
+                        text = data.greeting,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = data.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (data.actionCommandId.isNotBlank() && data.actionLabel.isNotBlank()) {
+                        Button(
+                            onClick = { onRunCommand(data.actionCommandId) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.testTag("shelf_briefing_action_btn")
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(data.actionLabel)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

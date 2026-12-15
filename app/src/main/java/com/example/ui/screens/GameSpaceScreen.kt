@@ -1,6 +1,6 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,6 +72,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -81,6 +84,7 @@ import com.example.data.IconPackManager
 import com.example.model.AppCustomization
 import com.example.model.DeviceTelemetry
 import com.example.model.GameProfile
+import com.example.model.GameSessionRecord
 import com.example.model.GamingAiAdvice
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
@@ -88,6 +92,7 @@ import com.example.model.TelemetrySample
 import com.example.model.ThermalLevel
 import com.example.model.UiState
 import com.example.ui.components.KiraAppIconGraphic
+import kotlin.coroutines.cancellation.CancellationException
 
 private val OledBlack = Color(0xFF06070A)
 private val OledCard = Color(0xFF11141C)
@@ -115,6 +120,7 @@ fun GameSpaceScreen(
     autoDndOnGame: Boolean,
     telemetry: DeviceTelemetry,
     telemetryHistory: List<TelemetrySample>,
+    gameSessions: List<GameSessionRecord> = emptyList(),
     gamingAiState: UiState<GamingAiAdvice>?,
     iconPackManager: IconPackManager,
     iconPackPkg: String,
@@ -131,7 +137,19 @@ fun GameSpaceScreen(
     onMeasurePing: () -> Unit,
     onBack: () -> Unit
 ) {
-    BackHandler { onBack() }
+    var backProgress by remember { mutableFloatStateOf(0f) }
+
+    PredictiveBackHandler { progressFlow ->
+        try {
+            progressFlow.collect { backEvent ->
+                backProgress = backEvent.progress.coerceIn(0f, 1f)
+            }
+            backProgress = 0f
+            onBack()
+        } catch (_: CancellationException) {
+            backProgress = 0f
+        }
+    }
 
     DisposableEffect(Unit) {
         onSamplingActiveChanged(true)
@@ -149,10 +167,21 @@ fun GameSpaceScreen(
         ThermalLevel.WARM -> ProAmber
         ThermalLevel.HOT, ThermalLevel.THROTTLING -> ProCrimson
     }
+    val isOverheating = telemetry.batteryTempC >= 41f ||
+        telemetry.thermalLevel == ThermalLevel.HOT ||
+        telemetry.thermalLevel == ThermalLevel.THROTTLING
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                val p = backProgress
+                val s = 1f - p * 0.12f
+                scaleX = s
+                scaleY = s
+                translationX = p * 96f
+                alpha = 1f - p * 0.35f
+            }
             .background(OledBlack)
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
@@ -189,7 +218,7 @@ fun GameSpaceScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "GAME SPACE PRO 2.0",
+                                text = "GAME SPACE PRO 3.0",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = FontFamily.Monospace,
                                     letterSpacing = 1.4.sp,
@@ -198,7 +227,7 @@ fun GameSpaceScreen(
                                 color = Color.White
                             )
                             Text(
-                                text = "${games.size} trò chơi • Cảm biến & AI thời gian thực",
+                                text = "${games.size} trò chơi • Nhật ký phiên & AI thời gian thực",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFF94A3B8)
                             )
@@ -226,6 +255,61 @@ fun GameSpaceScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White
                             )
+                        }
+                    }
+                }
+            }
+
+            // Proactive Overheat Thermal Warning Banner (when >= 41°C or HOT/THROTTLING)
+            if (isOverheating) {
+                item(key = "gs_overheat_banner") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = ProCrimson.copy(alpha = 0.18f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.2.dp, ProCrimson.copy(alpha = 0.72f), RoundedCornerShape(20.dp))
+                            .testTag("gamespace_overheat_banner")
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(14.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = "Cảnh báo quá nhiệt",
+                                    tint = ProCrimson,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Cảnh báo nhiệt độ cao (${telemetry.batteryTempC.toInt()}°C • ${telemetry.thermalLevel.label})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                            Text(
+                                text = "Máy đang nóng và có thể giảm khung hình. Nên chuyển sang chế độ Eco để hạ nhiệt nhanh.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFFECDD3)
+                            )
+                            if (globalProfile != GameProfile.BATTERY_SAVER) {
+                                Button(
+                                    onClick = { onSetGlobalProfile(GameProfile.BATTERY_SAVER) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ProCrimson,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.testTag("gamespace_overheat_eco_btn")
+                                ) {
+                                    Text("Chuyển sang Eco hạ nhiệt", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
                 }
@@ -486,6 +570,111 @@ fun GameSpaceScreen(
                                 },
                                 onPlay = { onLaunchGame(game) }
                             )
+                        }
+                    }
+                }
+            }
+
+            // Real Before -> After Game Session Logs (Game Space Pro 3.0)
+            item(key = "gs_sessions_title") {
+                Text(
+                    text = "NHẬT KÝ PHIÊN CHƠI THỰC TẾ",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.4.sp
+                    ),
+                    color = Color(0xFF94A3B8),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            if (gameSessions.isEmpty()) {
+                item(key = "gs_sessions_empty") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = OledCard,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, OledBorder, RoundedCornerShape(20.dp))
+                    ) {
+                        Text(
+                            text = "Khởi chạy trò chơi từ Game Space để tự động đo biến thiên nhiệt độ (+Δ°C) và mức pin (-Δ%) thực tế khi bạn quay lại.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF94A3B8),
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                items(gameSessions.take(6), key = { it.id }) { session ->
+                    val tempColor = when {
+                        session.tempDeltaC >= 4f -> ProCrimson
+                        session.tempDeltaC >= 1.5f -> ProAmber
+                        else -> ProEmerald
+                    }
+                    val tempText = if (session.tempDeltaC >= 0f) {
+                        "+${String.format("%.1f", session.tempDeltaC)}°C"
+                    } else {
+                        "${String.format("%.1f", session.tempDeltaC)}°C"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = OledCard,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, OledBorder, RoundedCornerShape(18.dp))
+                            .testTag("game_session_${session.id}")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = session.gameLabel,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${session.durationMinutes} phút • ${session.startTempC.toInt()}°C → ${session.endTempC.toInt()}°C",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF94A3B8)
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = tempColor.copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        text = tempText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = tempColor,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = ProCyan.copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        text = "-${session.batteryDropPercent}% pin",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = ProCyan,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import com.example.model.DeviceTelemetry
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
 import com.example.ui.components.KiraAppIconGraphic
+import com.example.ui.theme.LocalWallpaperContrast
 
 private val FlowAlphabet = listOf(
     "★", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L",
@@ -73,9 +75,11 @@ fun KiraFlowOneHandPage(
     monochromeIcons: Boolean,
     iconShape: IconShapeStyle,
     onLaunchApp: (InstalledAppInfo) -> Unit,
-    onOpenAppMenu: (InstalledAppInfo) -> Unit
+    onOpenAppMenu: (InstalledAppInfo) -> Unit,
+    onLongPressEmpty: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
+    val supportsDarkText = LocalWallpaperContrast.current.supportsDarkText
     var activeLetter by remember { mutableStateOf("★") }
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubberHeightPx by remember { mutableStateOf(1f) }
@@ -91,15 +95,32 @@ fun KiraFlowOneHandPage(
         }
     }
 
-    val textShadow = Shadow(
-        color = Color.Black.copy(alpha = 0.60f),
-        offset = Offset(0f, 1.5f),
-        blurRadius = 6f
-    )
+    val primaryInk = if (supportsDarkText) Color(0xFF0F172A) else Color.White
+    val textShadow = if (supportsDarkText) {
+        Shadow(
+            color = Color.White.copy(alpha = 0.65f),
+            offset = Offset(0f, 1f),
+            blurRadius = 5f
+        )
+    } else {
+        Shadow(
+            color = Color.Black.copy(alpha = 0.60f),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 6f
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onLongPress = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongPressEmpty()
+                    }
+                )
+            }
             .padding(start = 24.dp, end = 6.dp, top = 16.dp)
             .testTag("kira_flow_one_hand_page")
     ) {
@@ -115,12 +136,12 @@ fun KiraFlowOneHandPage(
                     fontWeight = FontWeight.Light,
                     shadow = textShadow
                 ),
-                color = Color.White
+                color = primaryInk
             )
             Text(
                 text = "${telemetry.dateText}  •  ${telemetry.batteryPercent}%",
                 style = MaterialTheme.typography.titleSmall.copy(shadow = textShadow),
-                color = Color.White.copy(alpha = 0.85f)
+                color = primaryInk.copy(alpha = 0.85f)
             )
 
             Spacer(modifier = Modifier.height(22.dp))
@@ -169,7 +190,7 @@ fun KiraFlowOneHandPage(
                                 fontWeight = FontWeight.Medium,
                                 shadow = textShadow
                             ),
-                            color = Color.White,
+                            color = primaryInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -228,7 +249,7 @@ fun KiraFlowOneHandPage(
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         shadow = textShadow
                     ),
-                    color = if (selected) Color.White else Color.White.copy(alpha = 0.65f)
+                    color = if (selected) primaryInk else primaryInk.copy(alpha = 0.62f)
                 )
             }
         }

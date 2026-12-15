@@ -1,6 +1,6 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,10 +32,14 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
@@ -43,6 +47,9 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwipeUp
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.ViewSidebar
@@ -63,6 +70,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,7 +78,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -82,10 +92,12 @@ import com.example.data.IconPackManager
 import com.example.data.InstalledIconPack
 import com.example.model.BuiltInPreset
 import com.example.model.BuiltInPresets
+import com.example.model.CloudLayoutBackup
 import com.example.model.DarkModeOption
 import com.example.model.GestureAction
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
+import com.example.model.KiraVisualSkin
 import com.example.model.LauncherConfig
 import com.example.ui.components.KiraAppIconGraphic
 import com.example.ui.components.WallpaperBackdrop
@@ -102,6 +114,7 @@ import kotlin.math.roundToInt
 @Composable
 fun CustomizerScreen(
     config: LauncherConfig,
+    visualSkin: KiraVisualSkin,
     layoutMode: HomeLayoutMode,
     allApps: List<InstalledAppInfo>,
     previewApps: List<InstalledAppInfo>,
@@ -112,11 +125,13 @@ fun CustomizerScreen(
     notificationAccessEnabled: Boolean,
     showNotificationBadges: Boolean,
     showLiveMediaCapsule: Boolean,
+    showHomeSearchPill: Boolean,
     showQuickEdgeHandle: Boolean,
     twoFingerUpAction: GestureAction,
     iconPackManager: IconPackManager,
     userDisplayName: String,
     userEmail: String,
+    onSelectVisualSkin: (KiraVisualSkin) -> Unit,
     onApplyPreset: (BuiltInPreset) -> Unit,
     onSetLayoutMode: (HomeLayoutMode) -> Unit,
     onSetDarkMode: (DarkModeOption) -> Unit,
@@ -129,9 +144,11 @@ fun CustomizerScreen(
     onOpenNotificationAccessSettings: () -> Unit,
     onSetShowNotificationBadges: (Boolean) -> Unit,
     onSetShowLiveMediaCapsule: (Boolean) -> Unit,
+    onSetShowHomeSearchPill: (Boolean) -> Unit,
     onSetShowQuickEdgeHandle: (Boolean) -> Unit,
     onSetTwoFingerUpAction: (GestureAction) -> Unit,
     onOpenPageManager: () -> Unit,
+    onResetHomeLayout: () -> Unit,
     onUseSystemWallpaper: () -> Unit,
     onOpenSystemWallpaperPicker: () -> Unit,
     onPickPhotoWallpaper: () -> Unit,
@@ -143,16 +160,33 @@ fun CustomizerScreen(
     onVerifyPin: (String) -> Boolean,
     onSetPin: (String) -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
+    cloudBackups: List<CloudLayoutBackup> = emptyList(),
+    onSaveCloudBackup: (String) -> Unit = {},
+    onRestoreCloudBackup: (CloudLayoutBackup) -> Unit = {},
+    onDeleteCloudBackup: (String) -> Unit = {},
+    onTriggerAiOrganize: () -> Unit = {},
     onSignOut: () -> Unit,
     onBack: () -> Unit
 ) {
-    BackHandler { onBack() }
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler { progressFlow ->
+        try {
+            progressFlow.collect { backEvent ->
+                backProgress = backEvent.progress.coerceIn(0f, 1f)
+            }
+            backProgress = 0f
+            onBack()
+        } catch (_: CancellationException) {
+            backProgress = 0f
+        }
+    }
 
     var showIconPackSheet by remember { mutableStateOf(false) }
     var showHiddenAppsSheet by remember { mutableStateOf(false) }
     var hiddenUnlocked by remember { mutableStateOf(!config.hasVaultPin()) }
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
+    var backupNameInput by remember { mutableStateOf("") }
 
     val selectedPackLabel = remember(iconPacks, selectedIconPackPkg) {
         if (selectedIconPackPkg.isBlank()) "Biểu tượng gốc"
@@ -163,6 +197,14 @@ fun CustomizerScreen(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                val p = backProgress
+                val s = 1f - p * 0.10f
+                scaleX = s
+                scaleY = s
+                translationX = p * 84f
+                alpha = 1f - p * 0.30f
+            }
             .testTag("customizer_screen")
     ) {
         LazyColumn(
@@ -197,7 +239,7 @@ fun CustomizerScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Kira OS Launcher 5.0",
+                            text = "Kira OS Launcher 6.5 Ultimate • ${visualSkin.displayName}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -242,7 +284,7 @@ fun CustomizerScreen(
                                 color = Color.Black.copy(alpha = 0.38f)
                             ) {
                                 Text(
-                                    text = "${layoutMode.displayName} • ${config.gridColumns} cột",
+                                    text = "${visualSkin.displayName} • ${config.gridColumns} cột",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -266,6 +308,57 @@ fun CustomizerScreen(
                                     iconShape = config.resolvedIconShape(),
                                     size = (42.dp * config.iconScale.toFloat().coerceIn(0.85f, 1.15f))
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section 0: 4 Distinct Flagship Visual Skins (Kira OS 6.0)
+            item(key = "studio_visual_skins") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StudioSectionLabel("4 BỘ SKIN CHỦ ĐẠO (KIRA 6.0)")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(KiraVisualSkin.entries, key = { it.name }) { skin ->
+                            val active = visualSkin == skin
+                            val shape = RoundedCornerShape(22.dp)
+                            Surface(
+                                shape = shape,
+                                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .width(172.dp)
+                                    .border(
+                                        width = if (active) 1.5.dp else 0.dp,
+                                        color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        shape = shape
+                                    )
+                                    .clip(shape)
+                                    .clickable { onSelectVisualSkin(skin) }
+                                    .testTag("studio_skin_${skin.name}")
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Text(
+                                        text = skin.badge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = skin.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = skin.tagline,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -402,12 +495,45 @@ fun CustomizerScreen(
                     StudioNavRow(
                         icon = Icons.Rounded.GridView,
                         title = "Quản lý trang màn hình chính",
-                        subtitle = "Chụm 2 ngón tay hoặc chạm vào đây để thêm/xóa trang",
+                        subtitle = "Chụm 2 ngón tay hoặc nhấn giữ hình nền để sửa bố cục",
                         onClick = {
                             onBack()
                             onOpenPageManager()
                         },
                         testTag = "studio_page_manager_row"
+                    )
+
+                    StudioDivider()
+
+                    StudioToggleRow(
+                        icon = Icons.Rounded.Search,
+                        title = "Thanh Tìm kiếm / Kira AI trên Home",
+                        subtitle = "Tắt để màn hình chính tối giản hoàn toàn (vuốt xuống vẫn mở AI)",
+                        checked = showHomeSearchPill,
+                        onCheckedChange = onSetShowHomeSearchPill
+                    )
+
+                    StudioDivider()
+
+                    StudioNavRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = "Kira AI Tự động Sắp xếp Màn hình chính",
+                        subtitle = "Gom nhóm ứng dụng thật thành thư mục & tối ưu Dock trong 1 chạm",
+                        onClick = {
+                            onBack()
+                            onTriggerAiOrganize()
+                        },
+                        testTag = "studio_ai_organize_row"
+                    )
+
+                    StudioDivider()
+
+                    StudioNavRow(
+                        icon = Icons.Rounded.RestartAlt,
+                        title = "Khôi phục lưới tự do chuẩn",
+                        subtitle = "Sắp xếp lại Đồng hồ trên cùng, khoảng thở giữa & app dưới cùng",
+                        onClick = onResetHomeLayout,
+                        testTag = "studio_reset_grid_row"
                     )
 
                     StudioDivider()
@@ -650,6 +776,127 @@ fun CustomizerScreen(
                         checked = config.useDynamicColor,
                         onCheckedChange = onSetDynamicColor
                     )
+                }
+            }
+
+            // Section 5.5: Firestore Cloud Layout Backup & Restore (Kira 6.5 Ultimate)
+            item(key = "studio_cloud_backups") {
+                StudioGroupCard(title = "SAO LƯU & KHÔI PHỤC ĐÁM MÂY (FIRESTORE)") {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudUpload,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Chụp toàn bộ Skin, Dock & lưới tự do lên tài khoản Google",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = backupNameInput,
+                                onValueChange = { backupNameInput = it.take(48) },
+                                placeholder = { Text("VD: Setup Tối giản 2026") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("studio_backup_name_input")
+                            )
+                            Button(
+                                onClick = {
+                                    val label = backupNameInput.trim().ifBlank { "Bản chụp ${visualSkin.displayName}" }
+                                    onSaveCloudBackup(label)
+                                    backupNameInput = ""
+                                },
+                                modifier = Modifier
+                                    .height(54.dp)
+                                    .testTag("studio_save_backup_btn")
+                            ) {
+                                Text("Lưu")
+                            }
+                        }
+                    }
+
+                    if (cloudBackups.isEmpty()) {
+                        StudioDivider()
+                        Text(
+                            text = "Chưa có bản sao lưu nào trên Đám mây. Chạm \"Lưu\" để tạo bản chụp đầu tiên!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
+                    } else {
+                        cloudBackups.take(8).forEach { backup ->
+                            StudioDivider()
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .testTag("studio_backup_item_${backup.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDone,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = backup.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${backup.resolvedSkin().displayName} • ${backup.gridColumns} cột • ${backup.slotCount} mục",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRestoreCloudBackup(backup) },
+                                    modifier = Modifier.testTag("studio_restore_backup_${backup.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Restore,
+                                        contentDescription = "Khôi phục bản sao lưu",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteCloudBackup(backup.id) },
+                                    modifier = Modifier.testTag("studio_delete_backup_${backup.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Xóa bản sao lưu",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

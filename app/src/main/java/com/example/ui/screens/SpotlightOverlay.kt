@@ -71,10 +71,10 @@ import com.example.model.SpotlightResult
 import com.example.ui.components.KiraOsAppTile
 
 private val QuickAiPrompts = listOf(
-    "Bật chế độ tối",
-    "Mở Game Space",
-    "Chuyển chế độ 1 tay",
-    "Mẹo tiết kiệm pin Android"
+    "Đổi sang Skin Cyber Mono",
+    "Thêm widget Pin ra Home",
+    "Tìm app để chỉnh sửa ảnh",
+    "Mở Game Space"
 )
 
 /**
@@ -423,7 +423,7 @@ private fun KiraAiResponseCard(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Kira Intelligence",
+                    text = "Kira Intelligence 2.0",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,

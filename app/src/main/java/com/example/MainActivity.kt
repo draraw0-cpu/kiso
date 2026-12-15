@@ -3,10 +3,13 @@ package com.example
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -45,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -69,10 +73,17 @@ import com.example.auth.signOutGoogle
 import com.example.data.HomeLayoutMode
 import com.example.model.AppCustomization
 import com.example.model.AppFolder
+import com.example.model.AppShortcutItem
+import com.example.model.BuiltInWidgetType
+import com.example.model.DarkModeOption
 import com.example.model.GestureAction
 import com.example.model.InstalledAppInfo
+import com.example.model.KiraVisualSkin
 import com.example.ui.KiraLauncherViewModel
+import com.example.ui.components.AiHomeOrganizerSheet
 import com.example.ui.components.AppLockPinOverlay
+import com.example.ui.components.CountdownEventDialog
+import com.example.ui.components.HomeEditOverlay
 import com.example.ui.components.OsAppActionMenu
 import com.example.ui.components.OsGlassFolderPopup
 import com.example.ui.components.OsPageManagerOverlay
@@ -86,6 +97,7 @@ import com.example.ui.screens.GameSpaceScreen
 import com.example.ui.screens.HomeWorkspaceScreen
 import com.example.ui.screens.SpotlightOverlay
 import com.example.ui.theme.KiraLauncherTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -174,11 +186,32 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
     val extraHomePages by viewModel.extraHomePages.collectAsStateWithLifecycle()
     val pendingUnlockApp by viewModel.pendingUnlockApp.collectAsStateWithLifecycle()
 
+    // Kira 6.0 Flows: 4 Flagship Skins, Wallpaper Contrast, Free-Cell Grid, Interactive Notifications & Game Sessions
+    val visualSkin by viewModel.visualSkin.collectAsStateWithLifecycle()
+    val showHomeSearchPill by viewModel.showHomeSearchPill.collectAsStateWithLifecycle()
+    val wallpaperContrast by viewModel.wallpaperContrast.collectAsStateWithLifecycle()
+    val homeGridSlots by viewModel.homeGridSlots.collectAsStateWithLifecycle()
+    val notificationsByPackage by viewModel.notificationsByPackage.collectAsStateWithLifecycle()
+    val gameSessions by viewModel.gameSessions.collectAsStateWithLifecycle()
+    val shelfBriefingState by viewModel.shelfBriefingState.collectAsStateWithLifecycle()
+
+    // Kira 6.5 Ultimate Flows: Cloud Layout Backups, AI Auto-Organizer, Countdown Events, World Clock & Hardware Quick Toggles
+    val cloudLayoutBackups by viewModel.cloudLayoutBackups.collectAsStateWithLifecycle()
+    val aiOrganizerState by viewModel.aiOrganizerState.collectAsStateWithLifecycle()
+    val countdownEvents by viewModel.countdownEvents.collectAsStateWithLifecycle()
+    val worldClockPresetIndex by viewModel.worldClockPresetIndex.collectAsStateWithLifecycle()
+    val isFlashlightOn by viewModel.isFlashlightOn.collectAsStateWithLifecycle()
+    val isWifiConnected by viewModel.isWifiConnected.collectAsStateWithLifecycle()
+    val networkLabel by viewModel.networkLabel.collectAsStateWithLifecycle()
+
     var notificationAccessEnabled by remember { mutableStateOf(viewModel.isNotificationAccessEnabled()) }
+    var hasShortcutPermission by remember { mutableStateOf(viewModel.hasShortcutPermission()) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notificationAccessEnabled = viewModel.isNotificationAccessEnabled()
+                hasShortcutPermission = viewModel.hasShortcutPermission()
+                viewModel.onLauncherResumed()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -211,6 +244,8 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
 
     KiraLauncherTheme(
         themeStyle = config.resolvedThemeStyle(),
+        visualSkin = visualSkin,
+        wallpaperContrast = wallpaperContrast,
         darkModeOption = config.resolvedDarkMode(),
         useDynamicColor = config.useDynamicColor
     ) {
@@ -252,8 +287,20 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
         var fullScreen by remember { mutableStateOf(FullScreenDestination.NONE) }
         var activeFolderId by remember { mutableStateOf<String?>(null) }
         var contextMenuApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+        var contextMenuShortcuts by remember { mutableStateOf<List<AppShortcutItem>>(emptyList()) }
         var showWidgetPicker by remember { mutableStateOf(false) }
+
+        LaunchedEffect(contextMenuApp) {
+            val target = contextMenuApp
+            contextMenuShortcuts = if (target != null) {
+                viewModel.loadAppShortcuts(target.packageName)
+            } else {
+                emptyList()
+            }
+        }
         var showPageManager by remember { mutableStateOf(false) }
+        var showHomeEditMode by remember { mutableStateOf(false) }
+        var showCountdownDialog by remember { mutableStateOf(false) }
         var edgeHandleExpanded by remember { mutableStateOf(false) }
         var currentHomePage by remember { mutableIntStateOf(1) }
         var requestedHomePage by remember { mutableStateOf<Int?>(null) }
@@ -339,27 +386,80 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
         }
 
         fun executeLauncherCommand(cmdId: String) {
-            when (cmdId) {
-                "gamespace" -> fullScreen = FullScreenDestination.GAME_SPACE
-                "studio", "customizer" -> fullScreen = FullScreenDestination.STUDIO
-                "wallpaper" -> viewModel.openSystemWallpaperPicker()
-                "toggle_dark" -> viewModel.toggleDarkModeQuick()
-                "flow_mode" -> {
+            when {
+                cmdId == "gamespace" -> fullScreen = FullScreenDestination.GAME_SPACE
+                cmdId == "studio" || cmdId == "customizer" -> fullScreen = FullScreenDestination.STUDIO
+                cmdId == "spotlight" -> openSpotlight()
+                cmdId == "wallpaper" -> viewModel.openSystemWallpaperPicker()
+                cmdId == "toggle_dark" -> viewModel.toggleDarkModeQuick()
+                cmdId == "flow_mode" -> {
                     viewModel.setHomeLayoutMode(HomeLayoutMode.KIRA_FLOW)
                     viewModel.showBanner("Đã chuyển sang chế độ 1 tay Kira Flow")
                 }
-                "grid_mode" -> {
+                cmdId == "grid_mode" -> {
                     viewModel.setHomeLayoutMode(HomeLayoutMode.CLASSIC_GRID)
                     viewModel.showBanner("Đã chuyển sang Lưới chuẩn")
                 }
-                "page_manager" -> showPageManager = true
-                "default_home" -> viewModel.openDefaultLauncherSettings()
+                cmdId == "page_manager" -> showPageManager = true
+                cmdId == "default_home" -> viewModel.openDefaultLauncherSettings()
+                cmdId == "skin_liquid" -> viewModel.setVisualSkin(KiraVisualSkin.LIQUID_GLASS)
+                cmdId == "skin_material" -> viewModel.setVisualSkin(KiraVisualSkin.MATERIAL_PURE)
+                cmdId == "skin_cyber" -> viewModel.setVisualSkin(KiraVisualSkin.CYBER_MONO)
+                cmdId == "skin_niagara" -> viewModel.setVisualSkin(KiraVisualSkin.NIAGARA_FLOW)
+                cmdId == "add_widget_clock" -> viewModel.addBuiltInWidget(BuiltInWidgetType.CLOCK_HERO, currentHomePage.coerceAtLeast(1))
+                cmdId == "add_widget_battery" -> viewModel.addBuiltInWidget(BuiltInWidgetType.BATTERY_RING, currentHomePage.coerceAtLeast(1))
+                cmdId == "add_widget_media" -> viewModel.addBuiltInWidget(BuiltInWidgetType.LIVE_MEDIA, currentHomePage.coerceAtLeast(1))
+                cmdId == "add_widget_notes" -> viewModel.addBuiltInWidget(BuiltInWidgetType.QUICK_NOTES, currentHomePage.coerceAtLeast(1))
+                cmdId == "add_widget_game" -> viewModel.addBuiltInWidget(BuiltInWidgetType.GAME_STRIP, currentHomePage.coerceAtLeast(1))
+                cmdId == "add_widget_calendar" -> viewModel.addBuiltInWidget(BuiltInWidgetType.CALENDAR_COUNTDOWN, currentHomePage.coerceAtLeast(1))
+                cmdId == "add_widget_worldclock" -> viewModel.addBuiltInWidget(BuiltInWidgetType.WORLD_CLOCK_FOCUS, currentHomePage.coerceAtLeast(1))
+                cmdId == "add_widget_toggles" -> viewModel.addBuiltInWidget(BuiltInWidgetType.QUICK_TOGGLES, currentHomePage.coerceAtLeast(1))
+                cmdId == "ai_organize_home" -> {
+                    closeSpotlight()
+                    viewModel.generateAiHomeOrganization()
+                }
+                cmdId.startsWith("open_app:") -> {
+                    val pkg = cmdId.removePrefix("open_app:").trim()
+                    if (pkg.isNotBlank()) viewModel.launchPackageByName(pkg)
+                }
             }
         }
 
-        BackHandler(enabled = showDrawerLayer || showSpotlightLayer) {
-            if (showSpotlightLayer) closeSpotlight()
-            else if (showDrawerLayer) closeDrawer()
+        fun executeSwipeUpTarget(target: String) {
+            when {
+                target.startsWith("APP:") -> {
+                    val pkg = target.removePrefix("APP:").trim()
+                    if (pkg.isNotBlank()) viewModel.launchPackageByName(pkg)
+                }
+                target.startsWith("CMD:") -> {
+                    executeLauncherCommand(target.removePrefix("CMD:").trim())
+                }
+            }
+        }
+
+        // Android 14-16 Predictive Back Gestures with real progress-driven spring animations
+        PredictiveBackHandler(enabled = showSpotlightLayer) { progressFlow ->
+            try {
+                sheetAnimJob?.cancel()
+                progressFlow.collect { backEvent ->
+                    spotlightFraction = (1f - backEvent.progress).coerceIn(0f, 1f)
+                }
+                closeSpotlight()
+            } catch (_: CancellationException) {
+                openSpotlight()
+            }
+        }
+
+        PredictiveBackHandler(enabled = showDrawerLayer && !showSpotlightLayer) { progressFlow ->
+            try {
+                sheetAnimJob?.cancel()
+                progressFlow.collect { backEvent ->
+                    drawerFraction = (1f - backEvent.progress).coerceIn(0f, 1f)
+                }
+                closeDrawer()
+            } catch (_: CancellationException) {
+                openDrawer()
+            }
         }
 
         val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -394,6 +494,7 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
             activeFolderId == null &&
             contextMenuApp == null &&
             !showPageManager &&
+            !showHomeEditMode &&
             pendingUnlockApp == null &&
             !isDraggingGrid
 
@@ -489,71 +590,144 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     }
                 }
         ) {
-            // Layer 0: Real System / Custom / Curated Wallpaper
-            WallpaperBackdrop(
-                wallpaperId = config.wallpaperId,
-                customWallpaperUri = config.customWallpaperUri
-            )
+            // Layers 0 + 1 wrapped in GPU-accelerated Android 12+ RenderEffect backdrop blur
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val overlayBlurFraction = when {
+                            activeFolderId != null || showPageManager -> 0.85f
+                            else -> maxOf(drawerFraction, spotlightFraction)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && overlayBlurFraction > 0.02f) {
+                            val radiusPx = (overlayBlurFraction * 44f).coerceIn(1f, 44f)
+                            renderEffect = RenderEffect.createBlurEffect(
+                                radiusPx,
+                                radiusPx,
+                                Shader.TileMode.CLAMP
+                            ).asComposeRenderEffect()
+                        } else {
+                            renderEffect = null
+                        }
+                    }
+            ) {
+                // Layer 0: Real System / Custom / Curated Wallpaper
+                WallpaperBackdrop(
+                    wallpaperId = config.wallpaperId,
+                    customWallpaperUri = config.customWallpaperUri
+                )
 
-            // Layer 1: Flagship OS Home Workspace (Pure GPU depth scale when Drawer/Spotlight opens)
-            HomeWorkspaceScreen(
-                config = config,
-                layoutMode = layoutMode,
-                visibleApps = visibleApps,
-                folders = folders,
-                quickNotes = quickNotes,
-                telemetry = telemetry,
-                hostedWidgets = hostedWidgets,
-                widgetController = viewModel.widgetController,
-                iconPackManager = viewModel.iconPackManager,
-                iconPackPkg = selectedIconPack,
-                monochromeIcons = monochromeIcons,
-                appCustomizations = appCustomizations,
-                badgeCounts = badgeCounts,
-                showBadges = showNotificationBadges,
-                activeMedia = activeMedia,
-                showLiveMediaCapsule = showLiveMediaCapsule,
-                glassOpacity = glassOpacity,
-                extraHomePages = extraHomePages,
-                requestedPageIndex = requestedHomePage,
-                onRequestedPageHandled = { requestedHomePage = null },
-                onCurrentPageChanged = { currentHomePage = it },
-                onMediaPrev = { viewModel.skipMediaPrevious() },
-                onMediaPlayPause = { viewModel.toggleMediaPlayPause() },
-                onMediaNext = { viewModel.skipMediaNext() },
-                onLaunchApp = { viewModel.requestLaunchApp(it) },
-                onOpenAppMenu = { contextMenuApp = it },
-                onOpenFolder = { activeFolderId = it.id },
-                onReorderHomeApps = { viewModel.reorderHomePackages(it) },
-                onMergeIntoFolder = { src, dst -> viewModel.mergeAppsIntoFolder(src, dst) },
-                onAddAppToFolder = { folder, pkg -> viewModel.addAppToFolder(folder, pkg) },
-                onUnpinHomeApp = { viewModel.unpinFromHome(it) },
-                onAppInfo = { viewModel.openAppInfo(it) },
-                onUninstallApp = { viewModel.requestUninstall(it) },
-                onOpenSpotlight = { openSpotlight() },
-                onOpenDrawer = { openDrawer() },
-                onOpenGameSpace = { fullScreen = FullScreenDestination.GAME_SPACE },
-                onOpenStudio = { fullScreen = FullScreenDestination.STUDIO },
-                onOpenPageManager = { showPageManager = true },
-                onDoubleTapHome = { executeGestureAction(config.resolvedDoubleTap()) },
-                onAddSystemWidget = { showWidgetPicker = true },
-                onCycleWidgetSize = { viewModel.cycleHostedWidgetSize(it) },
-                onRemoveSystemWidget = { viewModel.removeHostedWidget(it) },
-                onAddQuickNote = { txt, tag -> viewModel.addQuickNote(txt, tag) },
-                onToggleQuickNote = { viewModel.toggleQuickNote(it) },
-                onDeleteQuickNote = { viewModel.deleteQuickNote(it) },
-                onOpenSystemWallpaper = { viewModel.openSystemWallpaperPicker() },
-                onDraggingChanged = { isDraggingGrid = it },
-                modifier = Modifier.graphicsLayer {
-                    val p = maxOf(drawerFraction, spotlightFraction)
-                    val s = 1f - p * 0.06f
-                    scaleX = s
-                    scaleY = s
-                    alpha = 1f - p * 0.35f
-                }
-            )
+                // Layer 1: Flagship OS 6.0 Free-Cell Home Workspace
+                HomeWorkspaceScreen(
+                    config = config,
+                    layoutMode = layoutMode,
+                    visibleApps = visibleApps,
+                    recentGames = gameApps,
+                    folders = folders,
+                    homeGridSlots = homeGridSlots,
+                    quickNotes = quickNotes,
+                    telemetry = telemetry,
+                    hostedWidgets = hostedWidgets,
+                    widgetController = viewModel.widgetController,
+                    iconPackManager = viewModel.iconPackManager,
+                    iconPackPkg = selectedIconPack,
+                    monochromeIcons = monochromeIcons,
+                    appCustomizations = appCustomizations,
+                    badgeCounts = badgeCounts,
+                    showBadges = showNotificationBadges,
+                    activeMedia = activeMedia,
+                    showLiveMediaCapsule = showLiveMediaCapsule,
+                    showHomeSearchPill = showHomeSearchPill,
+                    isEditMode = showHomeEditMode,
+                    glassOpacity = glassOpacity,
+                    extraHomePages = extraHomePages,
+                    requestedPageIndex = requestedHomePage,
+                    onRequestedPageHandled = { requestedHomePage = null },
+                    onCurrentPageChanged = { currentHomePage = it },
+                    onMediaPrev = { viewModel.skipMediaPrevious() },
+                    onMediaPlayPause = { viewModel.toggleMediaPlayPause() },
+                    onMediaNext = { viewModel.skipMediaNext() },
+                    onMediaSeek = { posMs -> viewModel.seekMediaTo(posMs) },
+                    onOpenMediaApp = { pkg -> viewModel.launchPackageByName(pkg) },
+                    onLaunchApp = { app, view, rect -> viewModel.requestLaunchApp(app, view, rect) },
+                    onOpenAppMenu = { contextMenuApp = it },
+                    onOpenFolder = { activeFolderId = it.id },
+                    onMoveGridSlot = { slotId, col, row, cols -> viewModel.moveGridSlot(slotId, col, row, cols) },
+                    onResizeGridSlot = { slotId, cols -> viewModel.resizeGridSlot(slotId, cols) },
+                    onMoveGridSlotToPage = { slotId, targetPage, cols -> viewModel.moveGridSlotToPage(slotId, targetPage, cols) },
+                    onRemoveGridSlot = { viewModel.removeGridSlot(it) },
+                    onMergeIntoFolder = { src, dst -> viewModel.mergeAppsIntoFolder(src, dst) },
+                    onAddAppToFolder = { folder, pkg -> viewModel.addAppToFolder(folder, pkg) },
+                    onAppInfo = { viewModel.openAppInfo(it) },
+                    onUninstallApp = { viewModel.requestUninstall(it) },
+                    onTriggerSwipeUp = { target -> executeSwipeUpTarget(target) },
+                    countdownEvents = countdownEvents,
+                    onAddCountdownClick = { showCountdownDialog = true },
+                    worldClockPresetIndex = worldClockPresetIndex,
+                    onCycleWorldClock = { viewModel.cycleWorldClockPreset() },
+                    isFlashlightOn = isFlashlightOn,
+                    isWifiConnected = isWifiConnected,
+                    networkLabel = networkLabel,
+                    isDarkTheme = config.resolvedDarkMode() == DarkModeOption.DARK,
+                    onToggleFlashlight = { viewModel.toggleFlashlight() },
+                    onOpenInternetPanel = { viewModel.openInternetPanel() },
+                    onOpenBluetoothSettings = { viewModel.openBluetoothSettings() },
+                    onToggleDarkMode = { viewModel.toggleDarkModeQuick() },
+                    onOpenSpotlight = { openSpotlight() },
+                    onOpenGameSpace = { fullScreen = FullScreenDestination.GAME_SPACE },
+                    onOpenStudio = { fullScreen = FullScreenDestination.STUDIO },
+                    onOpenNotificationSettings = { viewModel.openNotificationAccessSettings() },
+                    onOpenPageManager = { showPageManager = true },
+                    onEnterEditMode = { showHomeEditMode = true },
+                    onDoubleTapHome = { executeGestureAction(config.resolvedDoubleTap()) },
+                    onAddSystemWidget = { showWidgetPicker = true },
+                    onCycleWidgetSize = { viewModel.cycleHostedWidgetSize(it) },
+                    onRemoveSystemWidget = { viewModel.removeHostedWidget(it) },
+                    onAddQuickNote = { txt, tag -> viewModel.addQuickNote(txt, tag) },
+                    onToggleQuickNote = { viewModel.toggleQuickNote(it) },
+                    onDeleteQuickNote = { viewModel.deleteQuickNote(it) },
+                    onOpenSystemWallpaper = { viewModel.openSystemWallpaperPicker() },
+                    shelfBriefingState = shelfBriefingState,
+                    onRefreshShelfBriefing = { viewModel.generateSmartShelfBriefing() },
+                    onRunBriefingCommand = { cmd -> executeLauncherCommand(cmd) },
+                    onDraggingChanged = { isDraggingGrid = it },
+                    modifier = Modifier.graphicsLayer {
+                        val p = maxOf(drawerFraction, spotlightFraction)
+                        val s = 1f - p * 0.06f
+                        scaleX = s
+                        scaleY = s
+                        alpha = 1f - p * 0.35f
+                    }
+                )
+            }
 
-            // Layer 1.5: Optional Quick Edge Handle & Liquid Glass Recent Rail
+            // Layer 1.2: OS Long-Press Empty Wallpaper Edit Bar & Built-in Flagship Widget Gallery
+            AnimatedVisibility(
+                visible = showHomeEditMode && fullScreen == FullScreenDestination.NONE,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(18f)
+            ) {
+                HomeEditOverlay(
+                    currentSkin = visualSkin,
+                    glassOpacity = glassOpacity,
+                    onSelectSkin = { viewModel.setVisualSkin(it) },
+                    onAddBuiltInWidget = { type ->
+                        viewModel.addBuiltInWidget(type, preferredPage = currentHomePage.coerceAtLeast(1))
+                    },
+                    onAddAndroidSystemWidget = { showWidgetPicker = true },
+                    onResetDefaultLayout = { viewModel.resetDefaultHomeLayout() },
+                    onOpenWallpaperPicker = { viewModel.openSystemWallpaperPicker() },
+                    onOpenPageManager = { showPageManager = true },
+                    onOpenStudio = { fullScreen = FullScreenDestination.STUDIO },
+                    onTriggerAiOrganize = { viewModel.generateAiHomeOrganization() },
+                    onDismiss = { showHomeEditMode = false }
+                )
+            }
+
+            // Layer 1.5: Optional Quick Edge Handle & Liquid Glass Recent Rail (Default OFF for clean Home)
             if (showQuickEdgeHandle && isHomeInteractive && !showDrawerLayer && !showSpotlightLayer) {
                 QuickEdgeHandleOverlay(
                     enabled = true,
@@ -655,15 +829,20 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                 )
             }
 
-            // Layer 5: Floating Liquid Glass App Context Menu (Live Notification Preview + Per-App Customizer)
+            // Layer 5: Floating Liquid Glass App Action Menu (Real App Shortcuts + Interactive Notifications + Swipe-Up Customizer)
             Box(modifier = Modifier.zIndex(25f)) {
                 val menuApp = contextMenuApp
                 val menuCustom = menuApp?.let { appCustomizations[it.packageName] } ?: AppCustomization()
                 val menuPreview = menuApp?.let { notificationPreviews[it.packageName] }
+                val menuNotifications = menuApp?.let { notificationsByPackage[it.packageName] }.orEmpty()
                 OsAppActionMenu(
                     app = menuApp,
                     customization = menuCustom,
                     notificationPreview = menuPreview,
+                    activeNotifications = menuNotifications,
+                    shortcuts = contextMenuShortcuts,
+                    hasShortcutPermission = hasShortcutPermission,
+                    allApps = visibleApps,
                     isPinnedHome = menuApp?.packageName in config.pinnedHomePackages,
                     isInDock = menuApp?.packageName in config.dockPackages,
                     isPinnedGame = menuApp?.packageName in config.gamePackages,
@@ -672,6 +851,10 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     iconPackPkg = selectedIconPack,
                     monochrome = monochromeIcons,
                     iconShape = config.resolvedIconShape(),
+                    onOpenNotification = { key -> viewModel.openActiveNotification(key) },
+                    onDismissNotification = { key -> viewModel.dismissActiveNotification(key) },
+                    onLaunchShortcut = { sc -> viewModel.launchAppShortcut(sc) },
+                    onOpenDefaultLauncherSettings = { viewModel.openDefaultLauncherSettings() },
                     onTogglePinHome = { app ->
                         if (app.packageName in config.pinnedHomePackages) viewModel.unpinFromHome(app.packageName)
                         else viewModel.pinToHome(app.packageName)
@@ -679,8 +862,8 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     onToggleDock = { viewModel.toggleDockApp(it.packageName) },
                     onAddToFolder = { folder, app -> viewModel.addAppToFolder(folder, app.packageName) },
                     onToggleGame = { viewModel.togglePinnedGame(it.packageName) },
-                    onSaveCustomization = { pkg, customLabel, hideLabel, lockedWithPin ->
-                        viewModel.saveAppCustomization(pkg, customLabel, hideLabel, lockedWithPin)
+                    onSaveCustomization = { pkg, customLabel, hideLabel, lockedWithPin, swipeUpTarget ->
+                        viewModel.saveAppCustomization(pkg, customLabel, hideLabel, lockedWithPin, swipeUpTarget)
                     },
                     onHideApp = { viewModel.toggleHiddenApp(it.packageName) },
                     onOpenInfo = { viewModel.openAppInfo(it.packageName) },
@@ -735,6 +918,7 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     autoDndOnGame = autoDndOnGame,
                     telemetry = telemetry,
                     telemetryHistory = telemetryHistory,
+                    gameSessions = gameSessions,
                     gamingAiState = gamingAiState,
                     iconPackManager = viewModel.iconPackManager,
                     iconPackPkg = selectedIconPack,
@@ -761,6 +945,7 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
             ) {
                 CustomizerScreen(
                     config = config,
+                    visualSkin = visualSkin,
                     layoutMode = layoutMode,
                     allApps = installedApps,
                     previewApps = visibleApps.take(5),
@@ -771,11 +956,13 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     notificationAccessEnabled = notificationAccessEnabled,
                     showNotificationBadges = showNotificationBadges,
                     showLiveMediaCapsule = showLiveMediaCapsule,
+                    showHomeSearchPill = showHomeSearchPill,
                     showQuickEdgeHandle = showQuickEdgeHandle,
                     twoFingerUpAction = twoFingerUpAction,
                     iconPackManager = viewModel.iconPackManager,
                     userDisplayName = userDisplayName,
                     userEmail = userEmail,
+                    onSelectVisualSkin = { viewModel.setVisualSkin(it) },
                     onApplyPreset = { viewModel.applyBuiltInPreset(it) },
                     onSetLayoutMode = { viewModel.setHomeLayoutMode(it) },
                     onSetDarkMode = { viewModel.setDarkMode(it) },
@@ -788,9 +975,11 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     onOpenNotificationAccessSettings = { viewModel.openNotificationAccessSettings() },
                     onSetShowNotificationBadges = { viewModel.setShowNotificationBadges(it) },
                     onSetShowLiveMediaCapsule = { viewModel.setShowLiveMediaCapsule(it) },
+                    onSetShowHomeSearchPill = { viewModel.setShowHomeSearchPill(it) },
                     onSetShowQuickEdgeHandle = { viewModel.setShowQuickEdgeHandle(it) },
                     onSetTwoFingerUpAction = { viewModel.setTwoFingerUpAction(it) },
                     onOpenPageManager = { showPageManager = true },
+                    onResetHomeLayout = { viewModel.resetDefaultHomeLayout() },
                     onUseSystemWallpaper = {
                         viewModel.setWallpaperId("system")
                         viewModel.showBanner("Đã bật Hình nền gốc hệ thống")
@@ -809,6 +998,11 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     onVerifyPin = { viewModel.verifyVaultPin(it) },
                     onSetPin = { viewModel.setVaultPin(it) },
                     onOpenDefaultLauncherSettings = { viewModel.openDefaultLauncherSettings() },
+                    cloudBackups = cloudLayoutBackups,
+                    onSaveCloudBackup = { name -> viewModel.saveCloudLayoutBackup(name) },
+                    onRestoreCloudBackup = { backup -> viewModel.restoreCloudLayoutBackup(backup) },
+                    onDeleteCloudBackup = { id -> viewModel.deleteCloudLayoutBackup(id) },
+                    onTriggerAiOrganize = { viewModel.generateAiHomeOrganization() },
                     onSignOut = {
                         fullScreen = FullScreenDestination.NONE
                         signOutGoogle(
@@ -827,6 +1021,31 @@ private fun KiraLauncherApp(viewModel: KiraLauncherViewModel) {
                     pendingApp = pendingUnlockApp,
                     onVerifyAndLaunch = { pin -> viewModel.unlockAndLaunchPendingApp(pin) },
                     onDismiss = { viewModel.dismissPendingUnlock() }
+                )
+            }
+
+            // Kira 6.5 Ultimate: AI Home Auto-Organizer Preview Sheet
+            aiOrganizerState?.let { organizerUiState ->
+                AiHomeOrganizerSheet(
+                    state = organizerUiState,
+                    installedApps = visibleApps,
+                    iconPackManager = viewModel.iconPackManager,
+                    iconPackPkg = selectedIconPack,
+                    monochromeIcons = monochromeIcons,
+                    iconShape = config.resolvedIconShape(),
+                    onApply = { plan -> viewModel.applyAiHomeOrganization(plan) },
+                    onRetry = { viewModel.generateAiHomeOrganization() },
+                    onDismiss = { viewModel.clearAiOrganizer() }
+                )
+            }
+
+            // Kira 6.5 Ultimate: Countdown Event Manager Dialog
+            if (showCountdownDialog) {
+                CountdownEventDialog(
+                    events = countdownEvents,
+                    onAddEvent = { title, epochDay -> viewModel.addCountdownEvent(title, epochDay) },
+                    onDeleteEvent = { id -> viewModel.deleteCountdownEvent(id) },
+                    onDismiss = { showCountdownDialog = false }
                 )
             }
 

@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.IconPackManager
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
+import com.example.ui.theme.LocalWallpaperContrast
 import com.example.ui.theme.shapeForIconStyle
 
 /**
@@ -230,21 +231,32 @@ fun KiraOsAppTile(
             isLocked = isLocked
         )
         if (showLabel) {
+            val supportsDarkInk = onWallpaper && LocalWallpaperContrast.current.supportsDarkText
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
-                    shadow = if (onWallpaper) {
-                        Shadow(
+                    shadow = when {
+                        !onWallpaper -> null
+                        supportsDarkInk -> Shadow(
+                            color = Color.White.copy(alpha = 0.65f),
+                            offset = Offset(0f, 1f),
+                            blurRadius = 4f
+                        )
+                        else -> Shadow(
                             color = Color.Black.copy(alpha = 0.72f),
                             offset = Offset(0f, 1.5f),
                             blurRadius = 5f
                         )
-                    } else null
+                    }
                 ),
-                color = if (onWallpaper) Color.White else MaterialTheme.colorScheme.onSurface,
+                color = when {
+                    !onWallpaper -> MaterialTheme.colorScheme.onSurface
+                    supportsDarkInk -> Color(0xFF0F172A)
+                    else -> Color.White
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center

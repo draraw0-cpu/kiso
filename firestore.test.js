@@ -122,3 +122,63 @@ test("Owner can update Game Space fields, new presets, and App Folders cleanly",
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   await assertFails(bobDb.collection(`users/${ALICE_UID}/folders`).get());
 });
+
+function validLayoutBackupPayload(uid, timestamp = new Date(Date.now() - 2000)) {
+  return {
+    userId: uid,
+    name: "Setup Liquid Glass Tối Giản",
+    visualSkin: "LIQUID_GLASS",
+    gridColumns: 4,
+    iconShape: "SQUIRCLE",
+    iconScale: 1.0,
+    showLabels: true,
+    glassOpacity: 0.72,
+    wallpaperId: "sakura",
+    dockPackages: ["com.android.dialer", "com.android.chrome"],
+    slotsJson: '[{"id":"w_clock","kind":"WIDGET","page":0,"col":0,"row":0,"spanX":4,"spanY":2,"widgetType":"CLOCK_WEATHER"}]',
+    slotCount: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+test("CloudLayoutBackup rules enforce ownership and strict schema validation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 4000);
+
+  // Unauthenticated read/write denied
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/layoutBackups`).get());
+  await assertFails(
+    unauthDb.collection(`users/${ALICE_UID}/layoutBackups`).doc("bkp_unauth").set(validLayoutBackupPayload(ALICE_UID, created))
+  );
+
+  // Owner create, list, get, update, delete succeed
+  const backupRef = aliceDb.collection(`users/${ALICE_UID}/layoutBackups`).doc("bkp_001");
+  await assertSucceeds(backupRef.set(validLayoutBackupPayload(ALICE_UID, created)));
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/layoutBackups`).get());
+  await assertSucceeds(backupRef.get());
+  await assertSucceeds(backupRef.update({
+    name: "Setup Cyber Mono Pro",
+    visualSkin: "CYBER_MONO",
+    updatedAt: new Date(Date.now() - 1000),
+  }));
+
+  // Reject invalid visualSkin or oversized name
+  await assertFails(backupRef.update({
+    visualSkin: "UNKNOWN_SKIN",
+    updatedAt: new Date(Date.now() - 500),
+  }));
+  await assertFails(backupRef.update({
+    name: "A".repeat(60),
+    updatedAt: new Date(Date.now() - 500),
+  }));
+
+  // Cross-user Bob denied read, write, delete
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/layoutBackups`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/layoutBackups`).doc("bkp_001").delete());
+
+  // Owner delete succeeds
+  await assertSucceeds(backupRef.delete());
+});

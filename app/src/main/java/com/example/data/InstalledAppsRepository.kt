@@ -109,7 +109,12 @@ class InstalledAppsRepository(context: Context) {
         }
     }
 
-    fun launchApp(packageName: String, activityName: String = ""): Boolean {
+    fun launchApp(
+        packageName: String,
+        activityName: String = "",
+        sourceView: android.view.View? = null,
+        sourceRect: android.graphics.Rect? = null
+    ): Boolean {
         return runCatching {
             val launchIntent = if (activityName.isNotBlank()) {
                 Intent(Intent.ACTION_MAIN).apply {
@@ -126,11 +131,27 @@ class InstalledAppsRepository(context: Context) {
             } ?: return false
 
             val options = runCatching {
-                ActivityOptions.makeCustomAnimation(
-                    appContext,
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out
-                ).toBundle()
+                if (sourceView != null && sourceRect != null && sourceRect.width() > 0 && sourceRect.height() > 0) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        ActivityOptions.makeClipRevealAnimation(
+                            sourceView,
+                            sourceRect.left,
+                            sourceRect.top,
+                            sourceRect.width(),
+                            sourceRect.height()
+                        ).toBundle()
+                    } else {
+                        ActivityOptions.makeScaleUpAnimation(
+                            sourceView,
+                            sourceRect.left,
+                            sourceRect.top,
+                            sourceRect.width(),
+                            sourceRect.height()
+                        ).toBundle()
+                    }
+                } else {
+                    null
+                }
             }.getOrNull()
 
             if (options != null) {

@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AppShortcutManager
 import com.example.data.DeviceTelemetryProvider
 import com.example.data.HomeLayoutMode
 import com.example.data.HostedWidgetSpec
@@ -21,29 +22,44 @@ import com.example.data.KiraFirestoreRepository
 import com.example.data.LiveSystemBridge
 import com.example.data.LocalLauncherPrefs
 import com.example.data.SpotlightEngine
+import com.example.data.SystemQuickControlManager
 import com.example.data.VaultSecurity
+import com.example.data.WallpaperIntelligence
 import com.example.data.WidgetSizeTier
 import com.example.model.ActiveMediaState
+import com.example.model.ActiveNotificationItem
+import com.example.model.AiHomeOrganizationPlan
 import com.example.model.AppCategory
 import com.example.model.AppCustomization
 import com.example.model.AppFolder
+import com.example.model.AppShortcutItem
 import com.example.model.BuiltInPreset
 import com.example.model.BuiltInPresets
+import com.example.model.BuiltInWidgetType
+import com.example.model.CloudLayoutBackup
+import com.example.model.CountdownEvent
 import com.example.model.DarkModeOption
 import com.example.model.DeviceTelemetry
+import com.example.model.FreeCellGridEngine
 import com.example.model.GameProfile
+import com.example.model.GameSessionRecord
 import com.example.model.GamingAiAdvice
 import com.example.model.GestureAction
+import com.example.model.HomeGridSlot
+import com.example.model.HomeSlotKind
 import com.example.model.IconShapeStyle
 import com.example.model.InstalledAppInfo
 import com.example.model.KiraAiUiState
+import com.example.model.KiraVisualSkin
 import com.example.model.LauncherConfig
 import com.example.model.NoteAccentTag
 import com.example.model.QuickNote
+import com.example.model.SmartShelfBriefing
 import com.example.model.SpotlightResult
 import com.example.model.TelemetrySample
 import com.example.model.ThemeStyle
 import com.example.model.UiState
+import com.example.model.WallpaperContrastState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -75,7 +91,9 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
     val appsRepository = InstalledAppsRepository(appContext)
     val iconPackManager = IconPackManager(appContext)
     val widgetController = KiraAppWidgetController(appContext)
+    val shortcutManager = AppShortcutManager(appContext)
     val localPrefs = LocalLauncherPrefs(appContext)
+    val quickControl = SystemQuickControlManager(appContext)
     private val telemetryProvider = DeviceTelemetryProvider(appContext)
     private val aiEngine = KiraAiEngine()
     private val firestoreRepository: KiraFirestoreRepository? = runCatching {
@@ -102,6 +120,9 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
     private val _quickNotes = MutableStateFlow<List<QuickNote>>(emptyList())
     val quickNotes: StateFlow<List<QuickNote>> = _quickNotes.asStateFlow()
 
+    private val _cloudLayoutBackups = MutableStateFlow<List<CloudLayoutBackup>>(emptyList())
+    val cloudLayoutBackups: StateFlow<List<CloudLayoutBackup>> = _cloudLayoutBackups.asStateFlow()
+
     private val _iconPacks = MutableStateFlow<List<InstalledIconPack>>(emptyList())
     val iconPacks: StateFlow<List<InstalledIconPack>> = _iconPacks.asStateFlow()
 
@@ -121,6 +142,12 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
     private val _gamingAiState = MutableStateFlow<UiState<GamingAiAdvice>?>(null)
     val gamingAiState: StateFlow<UiState<GamingAiAdvice>?> = _gamingAiState.asStateFlow()
 
+    private val _shelfBriefingState = MutableStateFlow<UiState<SmartShelfBriefing>?>(null)
+    val shelfBriefingState: StateFlow<UiState<SmartShelfBriefing>?> = _shelfBriefingState.asStateFlow()
+
+    private val _aiOrganizerState = MutableStateFlow<UiState<AiHomeOrganizationPlan>?>(null)
+    val aiOrganizerState: StateFlow<UiState<AiHomeOrganizationPlan>?> = _aiOrganizerState.asStateFlow()
+
     private val _drawerSearchQuery = MutableStateFlow("")
     val drawerSearchQuery: StateFlow<String> = _drawerSearchQuery.asStateFlow()
 
@@ -133,12 +160,26 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
-    // Live system notifications & active MediaSession
+    // Live system notifications, active MediaSession & hardware Quick Toggles
     val badgeCounts: StateFlow<Map<String, Int>> = LiveSystemBridge.badgeCounts
     val notificationPreviews: StateFlow<Map<String, String>> = LiveSystemBridge.latestPreviews
+    val notificationsByPackage: StateFlow<Map<String, List<ActiveNotificationItem>>> =
+        LiveSystemBridge.notificationsByPackage
     val activeMedia: StateFlow<ActiveMediaState?> = LiveSystemBridge.activeMedia
+    val isFlashlightOn: StateFlow<Boolean> = quickControl.isFlashlightOn
+    val isWifiConnected: StateFlow<Boolean> = quickControl.isWifiConnected
+    val networkLabel: StateFlow<String> = quickControl.networkLabel
 
-    // Local device preferences (v4 + v5)
+    // Local device preferences (v4 + v5 + v6 + v6.5)
+    val gameSessions: StateFlow<List<GameSessionRecord>> = localPrefs.gameSessions
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val countdownEvents: StateFlow<List<CountdownEvent>> = localPrefs.countdownEvents
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val worldClockPresetIndex: StateFlow<Int> = localPrefs.worldClockPresetIndex
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
     val hostedWidgets: StateFlow<List<HostedWidgetSpec>> = localPrefs.hostedWidgets
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -170,13 +211,28 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     val showQuickEdgeHandle: StateFlow<Boolean> = localPrefs.showQuickEdgeHandle
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val twoFingerUpAction: StateFlow<GestureAction> = localPrefs.twoFingerUpAction
         .stateIn(viewModelScope, SharingStarted.Eagerly, GestureAction.OPEN_GAMESPACE)
 
     val extraHomePages: StateFlow<Int> = localPrefs.extraHomePages
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    // Kira 6.0 Phase 1 Flows: 4 Visual Skins, Wallpaper Auto-Contrast & Free-Cell Grid
+    val visualSkin: StateFlow<KiraVisualSkin> = localPrefs.visualSkin
+        .stateIn(viewModelScope, SharingStarted.Eagerly, KiraVisualSkin.LIQUID_GLASS)
+
+    val showHomeSearchPill: StateFlow<Boolean> = localPrefs.showHomeSearchPill
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val wallpaperContrast: StateFlow<WallpaperContrastState> = WallpaperIntelligence
+        .observeWallpaperContrast(appContext)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, WallpaperContrastState())
+
+    private val _homeGridSlots = MutableStateFlow<List<HomeGridSlot>>(emptyList())
+    val homeGridSlots: StateFlow<List<HomeGridSlot>> = _homeGridSlots.asStateFlow()
+    private var slotsLoadedFromDisk = false
 
     // Installed apps with user's Per-App custom labels overlaid
     val installedApps: StateFlow<List<InstalledAppInfo>> = combine(_rawInstalledApps, appCustomizations) { apps, customs ->
@@ -233,11 +289,22 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
             )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    private data class PendingGameSession(
+        val packageName: String,
+        val label: String,
+        val startedAtMs: Long,
+        val startTempC: Float,
+        val startBattery: Int
+    )
+
     private var firestoreSyncJobs: List<Job> = emptyList()
     private var prewarmJob: Job? = null
     private var spotlightAiJob: Job? = null
     private var gamingAiJob: Job? = null
+    private var shelfBriefingJob: Job? = null
+    private var aiOrganizerJob: Job? = null
     private var telemetrySamplingJob: Job? = null
+    private var activeGameSession: PendingGameSession? = null
     private var lastMonochromeTintArgb: Int = 0xFFFFFFFF.toInt()
     private var lastMonochromeBgArgb: Int = 0xFF1F2430.toInt()
 
@@ -247,9 +314,25 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
         }
 
         viewModelScope.launch {
+            localPrefs.homeGridSlots.collect { saved ->
+                slotsLoadedFromDisk = true
+                if (saved.isNotEmpty() || _homeGridSlots.value.isEmpty()) {
+                    _homeGridSlots.value = saved
+                }
+                val apps = _rawInstalledApps.value
+                if (apps.isNotEmpty() && _homeGridSlots.value.isEmpty()) {
+                    seedDefaultFreeCellGrid(apps)
+                }
+            }
+        }
+
+        viewModelScope.launch {
             appsRepository.observeInstalledApps().collect { apps ->
                 _rawInstalledApps.value = apps
                 ensureHomeAndDockSeeded(apps)
+                if (slotsLoadedFromDisk && _homeGridSlots.value.isEmpty()) {
+                    seedDefaultFreeCellGrid(apps)
+                }
                 triggerIconPrewarm(apps)
             }
         }
@@ -383,7 +466,7 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    // ---- Firebase AI Logic (Spotlight AI & Gaming Thermal Advisor) ----
+    // ---- Firebase AI Logic (Kira Intelligence 2.0: Spotlight, Smart Shelf Briefing & Gaming Advisor) ----
 
     fun askSpotlightAi(promptRaw: String) {
         val prompt = promptRaw.trim()
@@ -392,7 +475,11 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
         spotlightAiJob = viewModelScope.launch {
             _spotlightAiState.value = KiraAiUiState.Loading
             try {
-                val (finalText, action) = aiEngine.askSpotlightStream(prompt) { partial ->
+                val (finalText, action) = aiEngine.askSpotlightStream(
+                    query = prompt,
+                    installedApps = visibleApps.value,
+                    activeSkin = visualSkin.value
+                ) { partial ->
                     if (partial.isNotBlank()) {
                         _spotlightAiState.value = KiraAiUiState.Streaming(partial)
                     }
@@ -421,6 +508,36 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
         _spotlightAiState.value = KiraAiUiState.Idle
     }
 
+    fun generateSmartShelfBriefing() {
+        shelfBriefingJob?.cancel()
+        shelfBriefingJob = viewModelScope.launch {
+            _shelfBriefingState.value = UiState.Loading
+            try {
+                val snap = telemetryProvider.readNow()
+                _telemetry.value = snap
+                val unreadTotal = badgeCounts.value.values.sum()
+                val pendingNotes = _quickNotes.value.count { !it.completed }
+                val briefing = aiEngine.generateSmartShelfBriefing(
+                    telemetry = snap,
+                    unreadNotifications = unreadTotal,
+                    pendingNotesCount = pendingNotes,
+                    activeSkin = visualSkin.value
+                )
+                _shelfBriefingState.value = UiState.Success(briefing)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(VM_TAG, "Smart Shelf AI briefing timed out", e)
+                _shelfBriefingState.value = UiState.Error("Kira AI phản hồi quá thời gian chờ. Vui lòng thử lại.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(VM_TAG, "Smart Shelf AI briefing failed", e)
+                _shelfBriefingState.value = UiState.Error(
+                    e.localizedMessage ?: "Không thể tạo tóm tắt ngữ cảnh lúc này."
+                )
+            }
+        }
+    }
+
     fun analyzeGamingWithAi() {
         gamingAiJob?.cancel()
         gamingAiJob = viewModelScope.launch {
@@ -428,7 +545,11 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
             try {
                 val snap = telemetryProvider.readNow()
                 _telemetry.value = snap
-                val advice = aiEngine.analyzeGamingTelemetry(snap, gameApps.value.map { it.label })
+                val advice = aiEngine.analyzeGamingTelemetry(
+                    telemetry = snap,
+                    gameNames = gameApps.value.map { it.label },
+                    recentSessions = gameSessions.value
+                )
                 _gamingAiState.value = UiState.Success(advice)
             } catch (e: TimeoutCancellationException) {
                 Log.e(VM_TAG, "Gaming AI advisor timed out", e)
@@ -490,7 +611,216 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
             repo.observeQuickNotes().catch { }.collect { _quickNotes.value = it }
         }
 
-        firestoreSyncJobs = listOf(cfgJob, folderJob, notesJob)
+        val backupsJob = viewModelScope.launch {
+            repo.observeLayoutBackups().catch { }.collect { _cloudLayoutBackups.value = it }
+        }
+
+        firestoreSyncJobs = listOf(cfgJob, folderJob, notesJob, backupsJob)
+    }
+
+    // ---- Kira 6.5 Ultimate: Cloud Layout Backup & Restore (Firestore) ----
+
+    fun saveCloudLayoutBackup(name: String) {
+        val cleanName = name.trim().take(48)
+        if (cleanName.isEmpty()) {
+            showBanner("Hãy nhập tên cho bản sao lưu bố cục")
+            return
+        }
+        val repo = firestoreRepository
+        if (!_isSignedIn.value || repo == null) {
+            showBanner("Vui lòng đăng nhập Google để sao lưu lên Đám mây")
+            return
+        }
+        val currentSlots = _homeGridSlots.value
+        val slotsJson = FreeCellGridEngine.serializeSlots(currentSlots)
+        viewModelScope.launch {
+            val result = repo.saveLayoutBackup(
+                name = cleanName,
+                visualSkin = visualSkin.value,
+                config = _config.value,
+                glassOpacity = glassOpacity.value,
+                slotsJson = slotsJson,
+                slotCount = currentSlots.size
+            )
+            if (result.isSuccess) {
+                showBanner("Đã sao lưu \"$cleanName\" lên Đám mây")
+            } else {
+                showBanner("Không thể lưu bản sao lưu: ${result.exceptionOrNull()?.localizedMessage ?: "Lỗi đồng bộ"}")
+            }
+        }
+    }
+
+    fun restoreCloudLayoutBackup(backup: CloudLayoutBackup) {
+        val restoredSkin = backup.resolvedSkin()
+        val restoredSlots = FreeCellGridEngine.deserializeSlots(backup.slotsJson)
+        val maxPage = restoredSlots.maxOfOrNull { it.page } ?: 1
+        viewModelScope.launch {
+            localPrefs.setVisualSkin(restoredSkin)
+            localPrefs.setHomeLayoutMode(
+                if (restoredSkin == KiraVisualSkin.NIAGARA_FLOW) HomeLayoutMode.KIRA_FLOW
+                else HomeLayoutMode.CLASSIC_GRID
+            )
+            localPrefs.setGlassOpacity(backup.glassOpacity.toFloat())
+            localPrefs.setExtraHomePages((maxPage - 1).coerceIn(0, 3))
+            if (restoredSlots.isNotEmpty()) {
+                _homeGridSlots.value = restoredSlots
+                localPrefs.saveHomeGridSlots(restoredSlots)
+            }
+        }
+        val validDock = backup.dockPackages.filter { pkg ->
+            installedApps.value.isEmpty() || installedApps.value.any { it.packageName == pkg }
+        }.take(5)
+        mutateConfig(
+            cloudUpdates = mapOf(
+                "gridColumns" to backup.gridColumns.coerceIn(4, 5),
+                "iconShape" to backup.iconShape,
+                "iconScale" to backup.iconScale.coerceIn(0.85, 1.2),
+                "showLabels" to backup.showLabels,
+                "wallpaperId" to backup.wallpaperId.ifBlank { "system" },
+                "dockPackages" to validDock
+            )
+        ) {
+            it.copy(
+                gridColumns = backup.gridColumns.coerceIn(4, 5),
+                iconShape = backup.iconShape,
+                iconScale = backup.iconScale.coerceIn(0.85, 1.2),
+                showLabels = backup.showLabels,
+                wallpaperId = backup.wallpaperId.ifBlank { "system" },
+                dockPackages = validDock.ifEmpty { it.dockPackages }
+            )
+        }
+        showBanner("Đã khôi phục bố cục \"${backup.name}\" (${restoredSkin.displayName})")
+    }
+
+    fun deleteCloudLayoutBackup(backupId: String) {
+        val repo = firestoreRepository ?: return
+        viewModelScope.launch {
+            val res = repo.deleteLayoutBackup(backupId)
+            if (res.isSuccess) showBanner("Đã xóa bản sao lưu đám mây")
+        }
+    }
+
+    // ---- Kira 6.5 Ultimate: Kira AI Home Auto-Organizer ----
+
+    fun generateAiHomeOrganization() {
+        val apps = visibleApps.value
+        if (apps.size < 4) {
+            _aiOrganizerState.value = UiState.Error("Cần ít nhất 4 ứng dụng trên máy để Kira AI gom nhóm.")
+            return
+        }
+        aiOrganizerJob?.cancel()
+        aiOrganizerJob = viewModelScope.launch {
+            _aiOrganizerState.value = UiState.Loading
+            try {
+                val plan = aiEngine.organizeHomeLayout(apps, appCustomizations.value)
+                _aiOrganizerState.value = UiState.Success(plan)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(VM_TAG, "AI Home Organizer timed out", e)
+                _aiOrganizerState.value = UiState.Error("Kira AI phản hồi quá thời gian chờ. Vui lòng thử lại.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(VM_TAG, "AI Home Organizer failed", e)
+                _aiOrganizerState.value = UiState.Error(
+                    e.localizedMessage ?: "Không thể tạo bố cục AI lúc này."
+                )
+            }
+        }
+    }
+
+    fun clearAiOrganizer() {
+        aiOrganizerJob?.cancel()
+        _aiOrganizerState.value = null
+    }
+
+    fun applyAiHomeOrganization(plan: AiHomeOrganizationPlan) {
+        val cols = _config.value.gridColumns.coerceIn(4, 5)
+        if (plan.dockPackages.isNotEmpty()) {
+            val cleanDock = plan.dockPackages.distinct().take(5)
+            mutateConfig(mapOf("dockPackages" to cleanDock)) { it.copy(dockPackages = cleanDock) }
+        }
+
+        val accents = listOf(NoteAccentTag.SORA, NoteAccentTag.SAKURA, NoteAccentTag.MATCHA, NoteAccentTag.GOLD)
+        val createdFolders = mutableListOf<AppFolder>()
+        val existingWidgets = _homeGridSlots.value.filter { it.kind == HomeSlotKind.WIDGET }
+        val nextSlots = mutableListOf<HomeGridSlot>()
+
+        if (existingWidgets.isNotEmpty()) {
+            nextSlots.addAll(existingWidgets)
+        } else {
+            nextSlots.add(
+                HomeGridSlot(
+                    id = "widget_clock_hero",
+                    page = 1,
+                    col = 0,
+                    row = 0,
+                    colSpan = cols,
+                    rowSpan = 2,
+                    kind = HomeSlotKind.WIDGET,
+                    refId = BuiltInWidgetType.CLOCK_HERO.name
+                )
+            )
+        }
+
+        plan.folders.forEachIndexed { index, proposed ->
+            val accent = accents[index % accents.size]
+            val localId = "ai_folder_${System.currentTimeMillis()}_$index"
+            val folder = AppFolder(
+                id = localId,
+                name = proposed.name.take(28),
+                accentTag = accent.name,
+                packages = proposed.packages.distinct().take(24)
+            )
+            createdFolders.add(folder)
+
+            val preferredRow = 4 + (index / cols)
+            val preferredCol = index % cols
+            val placement = if (
+                preferredRow < FreeCellGridEngine.DEFAULT_ROWS &&
+                FreeCellGridEngine.isAreaFree(nextSlots, 1, preferredCol, preferredRow, 1, 1, cols)
+            ) {
+                1 to (preferredCol to preferredRow)
+            } else {
+                val p1 = FreeCellGridEngine.findFirstFreeCell(nextSlots, 1, 1, 1, cols)
+                if (p1 != null) 1 to p1
+                else {
+                    val p2 = FreeCellGridEngine.findFirstFreeCell(nextSlots, 2, 1, 1, cols)
+                    if (p2 != null) 2 to p2 else null
+                }
+            }
+            if (placement != null) {
+                val (targetPage, coord) = placement
+                if (targetPage >= 2 && extraHomePages.value < targetPage - 1) {
+                    viewModelScope.launch { localPrefs.setExtraHomePages((targetPage - 1).coerceAtMost(3)) }
+                }
+                nextSlots.add(
+                    HomeGridSlot(
+                        id = "folder_$localId",
+                        page = targetPage,
+                        col = coord.first,
+                        row = coord.second,
+                        colSpan = 1,
+                        rowSpan = 1,
+                        kind = HomeSlotKind.FOLDER,
+                        refId = localId
+                    )
+                )
+            }
+        }
+
+        if (createdFolders.isNotEmpty()) {
+            _folders.value = createdFolders + _folders.value
+            viewModelScope.launch {
+                if (_isSignedIn.value) {
+                    createdFolders.forEach { f ->
+                        firestoreRepository?.createFolder(f.name, f.resolvedAccent(), f.packages)
+                    }
+                }
+            }
+        }
+        persistGridSlots(nextSlots)
+        _aiOrganizerState.value = null
+        showBanner("Kira AI đã sắp xếp ${createdFolders.size} thư mục gọn gàng lên Home")
     }
 
     private fun mutateConfig(
@@ -569,9 +899,15 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
         setDarkMode(next)
     }
 
-    // ---- Per-App Customizer & App Lock ----
+    // ---- Per-App Customizer, Icon Swipe-Up Gestures & App Lock ----
 
-    fun saveAppCustomization(packageName: String, customLabel: String, hideLabel: Boolean, lockedWithPin: Boolean) {
+    fun saveAppCustomization(
+        packageName: String,
+        customLabel: String,
+        hideLabel: Boolean,
+        lockedWithPin: Boolean,
+        swipeUpTarget: String = ""
+    ) {
         if (lockedWithPin && !_config.value.hasVaultPin()) {
             showBanner("Hãy đặt mã PIN trong Cài đặt > Ứng dụng ẩn để bật khóa ứng dụng")
             return
@@ -581,19 +917,34 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
                 prev.copy(
                     customLabel = customLabel.trim().take(28),
                     hideLabel = hideLabel,
-                    lockedWithPin = lockedWithPin
+                    lockedWithPin = lockedWithPin,
+                    swipeUpTarget = swipeUpTarget.trim()
                 )
             }
         }
         showBanner("Đã lưu tùy chỉnh ứng dụng")
     }
 
-    fun requestLaunchApp(app: InstalledAppInfo) {
+    fun launchPackageByName(packageName: String) {
+        val found = installedApps.value.firstOrNull { it.packageName == packageName }
+        if (found != null) {
+            requestLaunchApp(found)
+        } else {
+            val ok = appsRepository.launchApp(packageName)
+            if (!ok) showBanner("Không tìm thấy ứng dụng để khởi chạy")
+        }
+    }
+
+    fun requestLaunchApp(
+        app: InstalledAppInfo,
+        sourceView: android.view.View? = null,
+        sourceRect: android.graphics.Rect? = null
+    ) {
         val locked = appCustomizations.value[app.packageName]?.lockedWithPin == true
         if (locked && _config.value.hasVaultPin()) {
             _pendingUnlockApp.value = app
         } else {
-            launchAppDirect(app)
+            launchAppDirect(app, sourceView, sourceRect)
         }
     }
 
@@ -601,7 +952,7 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
         val target = _pendingUnlockApp.value ?: return false
         if (!verifyVaultPin(pin)) return false
         _pendingUnlockApp.value = null
-        launchAppDirect(target)
+        launchAppDirect(target, null, null)
         return true
     }
 
@@ -609,8 +960,12 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
         _pendingUnlockApp.value = null
     }
 
-    private fun launchAppDirect(app: InstalledAppInfo) {
-        val ok = appsRepository.launchApp(app.packageName, app.activityName)
+    private fun launchAppDirect(
+        app: InstalledAppInfo,
+        sourceView: android.view.View?,
+        sourceRect: android.graphics.Rect?
+    ) {
+        val ok = appsRepository.launchApp(app.packageName, app.activityName, sourceView, sourceRect)
         if (ok) {
             val nowMs = System.currentTimeMillis()
             viewModelScope.launch {
@@ -623,6 +978,271 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
         } else {
             showBanner("Không thể mở ${app.label}")
         }
+    }
+
+    // ---- Kira 6.0 Visual Skins & Free-Cell Grid Management ----
+
+    fun setVisualSkin(skin: KiraVisualSkin) {
+        viewModelScope.launch {
+            localPrefs.setVisualSkin(skin)
+            val targetMode = if (skin == KiraVisualSkin.NIAGARA_FLOW) {
+                HomeLayoutMode.KIRA_FLOW
+            } else {
+                HomeLayoutMode.CLASSIC_GRID
+            }
+            localPrefs.setHomeLayoutMode(targetMode)
+        }
+        when (skin) {
+            KiraVisualSkin.MATERIAL_PURE -> setUseDynamicColor(true)
+            KiraVisualSkin.CYBER_MONO -> setDarkMode(DarkModeOption.DARK)
+            else -> Unit
+        }
+        showBanner("Đã chuyển sang phong cách ${skin.displayName}")
+    }
+
+    fun setShowHomeSearchPill(show: Boolean) {
+        viewModelScope.launch { localPrefs.setShowHomeSearchPill(show) }
+    }
+
+    private fun seedDefaultFreeCellGrid(apps: List<InstalledAppInfo>) {
+        if (apps.isEmpty()) return
+        val cols = _config.value.gridColumns.coerceIn(4, 5)
+        val dockSet = _config.value.dockPackages.toHashSet()
+        val pinned = _config.value.pinnedHomePackages.ifEmpty {
+            apps.filterNot { it.packageName in dockSet }.take(cols * 2).map { it.packageName }
+        }
+        val seeded = mutableListOf<HomeGridSlot>()
+        // Row 0..1: Flagship Skin-Adaptive Clock Hero Widget (leaves rows 2..3 open as wallpaper breathing room!)
+        seeded.add(
+            HomeGridSlot(
+                id = "widget_clock_hero",
+                page = 1,
+                col = 0,
+                row = 0,
+                colSpan = cols,
+                rowSpan = 2,
+                kind = HomeSlotKind.WIDGET,
+                refId = BuiltInWidgetType.CLOCK_HERO.name
+            )
+        )
+        // Row 4..5: Thumb-friendly bottom two rows for quick-reach apps
+        val appSlice = pinned.take(cols * 2)
+        appSlice.forEachIndexed { idx, pkg ->
+            val r = 4 + (idx / cols)
+            val c = idx % cols
+            if (r < 6) {
+                seeded.add(
+                    HomeGridSlot(
+                        id = "app_$pkg",
+                        page = 1,
+                        col = c,
+                        row = r,
+                        colSpan = 1,
+                        rowSpan = 1,
+                        kind = HomeSlotKind.APP,
+                        refId = pkg
+                    )
+                )
+            }
+        }
+        persistGridSlots(seeded)
+    }
+
+    private fun persistGridSlots(next: List<HomeGridSlot>) {
+        _homeGridSlots.value = next
+        viewModelScope.launch { localPrefs.saveHomeGridSlots(next) }
+    }
+
+    private fun isAreaFree(
+        slots: List<HomeGridSlot>,
+        page: Int,
+        col: Int,
+        row: Int,
+        colSpan: Int,
+        rowSpan: Int,
+        gridCols: Int,
+        gridRows: Int = 6,
+        ignoreSlotId: String? = null
+    ): Boolean {
+        if (col < 0 || row < 0 || col + colSpan > gridCols || row + rowSpan > gridRows) return false
+        return slots.none { other ->
+            other.id != ignoreSlotId &&
+                other.page == page &&
+                col < other.col + other.colSpan &&
+                col + colSpan > other.col &&
+                row < other.row + other.rowSpan &&
+                row + rowSpan > other.row
+        }
+    }
+
+    fun moveGridSlot(slotId: String, targetCol: Int, targetRow: Int, gridCols: Int, gridRows: Int = 6) {
+        val current = _homeGridSlots.value
+        val moving = current.firstOrNull { it.id == slotId } ?: return
+        val clampedCol = targetCol.coerceIn(0, (gridCols - moving.colSpan).coerceAtLeast(0))
+        val clampedRow = targetRow.coerceIn(0, (gridRows - moving.rowSpan).coerceAtLeast(0))
+        if (moving.col == clampedCol && moving.row == clampedRow) return
+
+        // If area is completely free, drop directly there (true Free-Cell placement!)
+        if (isAreaFree(current, moving.page, clampedCol, clampedRow, moving.colSpan, moving.rowSpan, gridCols, gridRows, ignoreSlotId = moving.id)) {
+            val next = current.map {
+                if (it.id == moving.id) it.copy(col = clampedCol, row = clampedRow) else it
+            }
+            persistGridSlots(next)
+            return
+        }
+
+        // If 1x1 slot dropped on another 1x1 slot, swap positions cleanly
+        if (moving.colSpan == 1 && moving.rowSpan == 1) {
+            val occupant = current.firstOrNull {
+                it.id != moving.id &&
+                    it.page == moving.page &&
+                    it.colSpan == 1 &&
+                    it.rowSpan == 1 &&
+                    it.col == clampedCol &&
+                    it.row == clampedRow
+            }
+            if (occupant != null) {
+                val next = current.map {
+                    when (it.id) {
+                        moving.id -> it.copy(col = occupant.col, row = occupant.row)
+                        occupant.id -> it.copy(col = moving.col, row = moving.row)
+                        else -> it
+                    }
+                }
+                persistGridSlots(next)
+            }
+        }
+    }
+
+    fun addBuiltInWidget(type: BuiltInWidgetType, preferredPage: Int = 1) {
+        val cols = _config.value.gridColumns.coerceIn(4, 5)
+        val colSpan = type.defaultColSpan.coerceAtMost(cols)
+        val rowSpan = type.defaultRowSpan
+        val current = _homeGridSlots.value
+        val candidatePages = listOf(preferredPage.coerceAtLeast(1), 1, 2, 3).distinct()
+
+        for (page in candidatePages) {
+            for (r in 0..(6 - rowSpan)) {
+                for (c in 0..(cols - colSpan)) {
+                    if (isAreaFree(current, page, c, r, colSpan, rowSpan, cols, 6)) {
+                        val slot = HomeGridSlot(
+                            id = "widget_${type.name}_${System.currentTimeMillis()}",
+                            page = page,
+                            col = c,
+                            row = r,
+                            colSpan = colSpan,
+                            rowSpan = rowSpan,
+                            kind = HomeSlotKind.WIDGET,
+                            refId = type.name
+                        )
+                        if (page >= 2 && extraHomePages.value < page - 1) {
+                            viewModelScope.launch { localPrefs.setExtraHomePages((page - 1).coerceAtMost(3)) }
+                        }
+                        persistGridSlots(current + slot)
+                        showBanner("Đã thêm Widget ${type.displayName} vào Trang $page")
+                        return
+                    }
+                }
+            }
+        }
+        showBanner("Không còn khoảng trống trên trang, hãy thêm trang mới hoặc gỡ bớt mục cũ")
+    }
+
+    fun resizeGridSlot(slotId: String, gridCols: Int): Boolean {
+        val next = FreeCellGridEngine.resizeWidgetSlot(_homeGridSlots.value, slotId, gridCols)
+            ?: run {
+                showBanner("Không đủ khoảng trống xung quanh để đổi kích thước Widget này")
+                return false
+            }
+        val resized = next.firstOrNull { it.id == slotId }
+        persistGridSlots(next)
+        if (resized != null) {
+            showBanner("Đã đổi kích thước Widget thành ${resized.colSpan}×${resized.rowSpan}")
+        }
+        return true
+    }
+
+    fun moveGridSlotToPage(slotId: String, targetPage: Int, gridCols: Int): Boolean {
+        val clamped = targetPage.coerceIn(FreeCellGridEngine.MIN_PAGE, FreeCellGridEngine.MAX_PAGE)
+        val next = FreeCellGridEngine.moveSlotToPage(_homeGridSlots.value, slotId, clamped, gridCols)
+            ?: run {
+                showBanner("Trang $clamped hiện không đủ khoảng trống để chuyển mục này")
+                return false
+            }
+        if (clamped >= 2 && extraHomePages.value < clamped - 1) {
+            viewModelScope.launch { localPrefs.setExtraHomePages((clamped - 1).coerceAtMost(3)) }
+        }
+        persistGridSlots(next)
+        showBanner("Đã chuyển sang Trang $clamped")
+        return true
+    }
+
+    fun removeGridSlot(slotId: String) {
+        val target = _homeGridSlots.value.firstOrNull { it.id == slotId } ?: return
+        val next = _homeGridSlots.value.filterNot { it.id == slotId }
+        persistGridSlots(next)
+        if (target.kind == HomeSlotKind.APP) {
+            val nextPinned = _config.value.pinnedHomePackages.filterNot { it == target.refId }
+            mutateConfig(mapOf("pinnedHomePackages" to nextPinned)) { it.copy(pinnedHomePackages = nextPinned) }
+        }
+    }
+
+    fun resetDefaultHomeLayout() {
+        val apps = _rawInstalledApps.value
+        if (apps.isNotEmpty()) {
+            seedDefaultFreeCellGrid(apps)
+            showBanner("Đã khôi phục bố cục lưới chuẩn thoáng đẹp")
+        }
+    }
+
+    // ---- Kira 6.5 Ultimate: Hardware Quick Toggles, Countdown Events & World Clock ----
+
+    fun toggleFlashlight() {
+        val res = quickControl.toggleFlashlight()
+        res.onSuccess { enabled ->
+            showBanner(if (enabled) "Đã bật Đèn pin" else "Đã tắt Đèn pin")
+        }.onFailure { err ->
+            showBanner(err.localizedMessage ?: "Không thể bật đèn pin trên thiết bị này")
+        }
+    }
+
+    fun openInternetPanel() {
+        quickControl.refreshConnectivity()
+        if (!quickControl.openInternetPanel()) {
+            showBanner("Không thể mở bảng cài đặt Wi-Fi / Internet")
+        }
+    }
+
+    fun openBluetoothSettings() {
+        if (!quickControl.openBluetoothSettings()) {
+            showBanner("Không thể mở cài đặt Bluetooth")
+        }
+    }
+
+    fun refreshConnectivity() {
+        quickControl.refreshConnectivity()
+    }
+
+    fun addCountdownEvent(title: String, targetEpochDay: Long) {
+        val clean = title.trim().take(40)
+        if (clean.isEmpty()) return
+        val item = CountdownEvent(
+            id = "cd_${System.currentTimeMillis()}",
+            title = clean,
+            targetEpochDay = targetEpochDay
+        )
+        val next = (countdownEvents.value + item).sortedBy { it.targetEpochDay }.take(12)
+        viewModelScope.launch { localPrefs.saveCountdownEvents(next) }
+        showBanner("Đã thêm sự kiện \"$clean\"")
+    }
+
+    fun deleteCountdownEvent(id: String) {
+        val next = countdownEvents.value.filterNot { it.id == id }
+        viewModelScope.launch { localPrefs.saveCountdownEvents(next) }
+    }
+
+    fun cycleWorldClockPreset(totalPresets: Int = 6) {
+        viewModelScope.launch { localPrefs.cycleWorldClockPreset(totalPresets) }
     }
 
     // ---- Liquid Glass 2.0, Badges, Media, Edge Handle, Multi-Gesture & Page Manager ----
@@ -646,9 +1266,20 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
 
     fun isNotificationAccessEnabled(): Boolean = LiveSystemBridge.isNotificationAccessEnabled(appContext)
     fun openNotificationAccessSettings() = LiveSystemBridge.openNotificationAccessSettings(appContext)
+    fun openActiveNotification(key: String) = LiveSystemBridge.openNotification(key)
+    fun dismissActiveNotification(key: String) = LiveSystemBridge.dismissNotification(key)
     fun toggleMediaPlayPause() = LiveSystemBridge.toggleMediaPlayPause()
     fun skipMediaNext() = LiveSystemBridge.skipMediaNext()
     fun skipMediaPrevious() = LiveSystemBridge.skipMediaPrevious()
+    fun seekMediaTo(positionMs: Long) = LiveSystemBridge.seekMediaTo(positionMs)
+
+    fun hasShortcutPermission(): Boolean = shortcutManager.hasShortcutPermission()
+    suspend fun loadAppShortcuts(packageName: String): List<AppShortcutItem> =
+        shortcutManager.loadShortcutsForPackage(packageName)
+    fun launchAppShortcut(shortcut: AppShortcutItem) {
+        val ok = shortcutManager.launchShortcut(shortcut.packageName, shortcut.id)
+        if (!ok) showBanner("Không thể mở lối tắt ${shortcut.shortLabel}")
+    }
 
     // ---- Home Grid, Dock & Folder Operations ----
 
@@ -659,15 +1290,51 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
 
     fun pinToHome(packageName: String) {
         val current = _config.value.pinnedHomePackages
-        if (packageName in current) return
-        val next = (current + packageName).distinct().take(40)
-        mutateConfig(mapOf("pinnedHomePackages" to next)) { it.copy(pinnedHomePackages = next) }
+        if (packageName !in current) {
+            val next = (current + packageName).distinct().take(40)
+            mutateConfig(mapOf("pinnedHomePackages" to next)) { it.copy(pinnedHomePackages = next) }
+        }
+        val slots = _homeGridSlots.value
+        if (slots.none { it.kind == HomeSlotKind.APP && it.refId == packageName }) {
+            val cols = _config.value.gridColumns.coerceIn(4, 5)
+            // Find nearest free thumb-friendly cell (bottom rows first on Page 1, then Page 2)
+            var placed: HomeGridSlot? = null
+            outer@ for (page in listOf(1, 2)) {
+                for (r in 5 downTo 0) {
+                    for (c in 0 until cols) {
+                        if (isAreaFree(slots, page, c, r, 1, 1, cols, 6)) {
+                            placed = HomeGridSlot(
+                                id = "app_$packageName",
+                                page = page,
+                                col = c,
+                                row = r,
+                                colSpan = 1,
+                                rowSpan = 1,
+                                kind = HomeSlotKind.APP,
+                                refId = packageName
+                            )
+                            break@outer
+                        }
+                    }
+                }
+            }
+            if (placed != null) {
+                if (placed.page >= 2 && extraHomePages.value < 1) {
+                    viewModelScope.launch { localPrefs.setExtraHomePages(1) }
+                }
+                persistGridSlots(slots + placed)
+            }
+        }
         showBanner("Đã ghim ra Màn hình chính")
     }
 
     fun unpinFromHome(packageName: String) {
         val next = _config.value.pinnedHomePackages.filterNot { it == packageName }
         mutateConfig(mapOf("pinnedHomePackages" to next)) { it.copy(pinnedHomePackages = next) }
+        val nextSlots = _homeGridSlots.value.filterNot { it.kind == HomeSlotKind.APP && it.refId == packageName }
+        if (nextSlots.size != _homeGridSlots.value.size) {
+            persistGridSlots(nextSlots)
+        }
     }
 
     fun toggleDockApp(packageName: String) {
@@ -701,6 +1368,19 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
             accentTag = NoteAccentTag.SORA.name,
             packages = packages
         )
+
+        // Update Free-Cell Grid slots: replace target app slot with folder slot & remove source slot
+        val currentSlots = _homeGridSlots.value
+        val targetSlot = currentSlots.firstOrNull { it.kind == HomeSlotKind.APP && it.refId == targetPkg }
+        val nextSlots = currentSlots
+            .filterNot { it.kind == HomeSlotKind.APP && (it.refId == sourcePkg || it.refId == targetPkg) }
+            .let { list ->
+                if (targetSlot != null) {
+                    list + targetSlot.copy(id = "folder_$tempId", kind = HomeSlotKind.FOLDER, refId = tempId)
+                } else list
+            }
+        persistGridSlots(nextSlots)
+
         viewModelScope.launch {
             if (_isSignedIn.value) firestoreRepository?.createFolder(folderName, NoteAccentTag.SORA, packages)
         }
@@ -711,6 +1391,8 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
         val updatedPkgs = (folder.packages + packageName).distinct().take(24)
         val remainingPinned = _config.value.pinnedHomePackages.filterNot { it == packageName }
         mutateConfig(mapOf("pinnedHomePackages" to remainingPinned)) { it.copy(pinnedHomePackages = remainingPinned) }
+        val nextSlots = _homeGridSlots.value.filterNot { it.kind == HomeSlotKind.APP && it.refId == packageName }
+        if (nextSlots.size != _homeGridSlots.value.size) persistGridSlots(nextSlots)
         _folders.value = _folders.value.map { if (it.id == folder.id) it.copy(packages = updatedPkgs) else it }
         viewModelScope.launch {
             if (_isSignedIn.value && !folder.id.startsWith("local_")) {
@@ -746,6 +1428,8 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
 
     fun deleteFolder(folder: AppFolder) {
         _folders.value = _folders.value.filterNot { it.id == folder.id }
+        val nextSlots = _homeGridSlots.value.filterNot { it.kind == HomeSlotKind.FOLDER && it.refId == folder.id }
+        if (nextSlots.size != _homeGridSlots.value.size) persistGridSlots(nextSlots)
         viewModelScope.launch {
             if (_isSignedIn.value && !folder.id.startsWith("local_")) {
                 firestoreRepository?.deleteFolder(folder.id)
@@ -865,7 +1549,51 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
         if (autoDndOnGame.value && profile == GameProfile.PRO_GAMER) {
             tryEnableDndQuietly()
         }
+        val snap = telemetryProvider.readNow()
+        _telemetry.value = snap
+        activeGameSession = PendingGameSession(
+            packageName = app.packageName,
+            label = app.label,
+            startedAtMs = System.currentTimeMillis(),
+            startTempC = snap.batteryTempC,
+            startBattery = snap.batteryPercent
+        )
         requestLaunchApp(app)
+    }
+
+    /**
+     * Called when the launcher activity resumes from another app.
+     * If a game was launched via Game Space Pro 3.0, records real Before -> After thermal & battery deltas.
+     */
+    fun onLauncherResumed() {
+        quickControl.refreshConnectivity()
+        val session = activeGameSession ?: return
+        activeGameSession = null
+        val nowMs = System.currentTimeMillis()
+        val elapsedMs = nowMs - session.startedAtMs
+        if (elapsedMs < 8_000L) return
+
+        val afterSnap = telemetryProvider.readNow()
+        _telemetry.value = afterSnap
+        appendTelemetrySample(afterSnap)
+
+        val record = GameSessionRecord(
+            id = "gs_${nowMs}",
+            packageName = session.packageName,
+            gameLabel = session.label,
+            startedAtMs = session.startedAtMs,
+            durationMinutes = (elapsedMs / 60_000L).toInt().coerceAtLeast(1),
+            startTempC = session.startTempC,
+            endTempC = afterSnap.batteryTempC,
+            startBatteryPercent = session.startBattery,
+            endBatteryPercent = afterSnap.batteryPercent
+        )
+        viewModelScope.launch {
+            localPrefs.appendGameSession(record)
+        }
+        val tempDeltaText = if (record.tempDeltaC >= 0f) "+${String.format("%.1f", record.tempDeltaC)}°C"
+        else "${String.format("%.1f", record.tempDeltaC)}°C"
+        showBanner("Game Space: ${record.gameLabel} (${record.durationMinutes}p • $tempDeltaText)")
     }
 
     private fun tryEnableDndQuietly() {
@@ -902,4 +1630,9 @@ class KiraLauncherViewModel(application: Application) : AndroidViewModel(applica
     fun openWebSearch(query: String) = appsRepository.openWebSearch(query)
     fun showBanner(message: String) { _statusBanner.value = message }
     fun clearBanner() { _statusBanner.value = null }
+
+    override fun onCleared() {
+        super.onCleared()
+        quickControl.release()
+    }
 }

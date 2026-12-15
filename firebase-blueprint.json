@@ -125,6 +125,35 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "name", "accentTag", "packages", "createdAt", "updatedAt"]
+    },
+    "CloudLayoutBackup": {
+      "title": "CloudLayoutBackup",
+      "description": "Named cloud snapshot of the user's home screen skin, dock, and free-cell grid layout.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "User-defined backup snapshot title (1..48 chars)." },
+        "visualSkin": {
+          "type": "string",
+          "enum": ["LIQUID_GLASS", "MATERIAL_PURE", "CYBER_MONO", "NIAGARA_FLOW"]
+        },
+        "gridColumns": { "type": "integer" },
+        "iconShape": { "type": "string", "enum": ["SQUIRCLE", "CIRCLE", "ROUNDED_SQUARE", "TEARDROP", "FLOWER"] },
+        "iconScale": { "type": "number" },
+        "showLabels": { "type": "boolean" },
+        "glassOpacity": { "type": "number" },
+        "wallpaperId": { "type": "string" },
+        "dockPackages": { "type": "array" },
+        "slotsJson": { "type": "string", "description": "Serialized Free-Cell Grid slots JSON payload." },
+        "slotCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "name", "visualSkin", "gridColumns", "iconShape", "iconScale",
+        "showLabels", "glassOpacity", "wallpaperId", "dockPackages",
+        "slotsJson", "slotCount", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -143,6 +172,10 @@
     "/users/{userId}/folders/{folderId}": {
       "schema": { "$ref": "#/entities/AppFolder" },
       "description": "Custom home screen app folders belonging to the authenticated user."
+    },
+    "/users/{userId}/layoutBackups/{backupId}": {
+      "schema": { "$ref": "#/entities/CloudLayoutBackup" },
+      "description": "Cloud layout backup snapshots belonging to the authenticated user."
     }
   }
 }

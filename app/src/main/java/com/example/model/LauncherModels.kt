@@ -266,7 +266,8 @@ data class AppCustomization(
     val hideLabel: Boolean = false,
     val lockedWithPin: Boolean = false,
     val launchCount: Int = 0,
-    val lastLaunchedAtMs: Long = 0L
+    val lastLaunchedAtMs: Long = 0L,
+    val swipeUpTarget: String = ""
 )
 
 @Immutable
@@ -275,8 +276,21 @@ data class ActiveMediaState(
     val artist: String,
     val packageName: String,
     val isPlaying: Boolean,
-    val albumArt: ImageBitmap? = null
-)
+    val albumArt: ImageBitmap? = null,
+    val durationMs: Long = 0L,
+    val positionMs: Long = 0L,
+    val playbackSpeed: Float = 1f,
+    val lastUpdateElapsedMs: Long = 0L
+) {
+    fun estimatedPositionMs(nowElapsedMs: Long): Long {
+        if (durationMs <= 0L) return positionMs.coerceAtLeast(0L)
+        if (!isPlaying || lastUpdateElapsedMs <= 0L) {
+            return positionMs.coerceIn(0L, durationMs)
+        }
+        val delta = ((nowElapsedMs - lastUpdateElapsedMs).coerceAtLeast(0L) * playbackSpeed).toLong()
+        return (positionMs + delta).coerceIn(0L, durationMs)
+    }
+}
 
 @Immutable
 data class TelemetrySample(
@@ -305,4 +319,180 @@ data class GamingAiAdvice(
     val recommendedProfile: String,
     val tips: List<String>
 )
+
+// ---- Kira OS Launcher 6.0 Models (Phase 1: 4 Flagship Skins, Free-Cell Grid, Built-In Widgets & Wallpaper Contrast) ----
+
+enum class KiraVisualSkin(
+    val displayName: String,
+    val tagline: String,
+    val badge: String
+) {
+    LIQUID_GLASS(
+        displayName = "Liquid Glass",
+        tagline = "Kính mờ đa lớp chuẩn HyperOS & iOS, đồng hồ điêu khắc sang trọng",
+        badge = "HyperOS / iOS"
+    ),
+    MATERIAL_PURE(
+        displayName = "Material You Pure",
+        tagline = "Tối giản chuẩn Pixel, màu động theo hình nền, tối đa khoảng thở",
+        badge = "Pixel Pure"
+    ),
+    CYBER_MONO(
+        displayName = "Cyber Mono",
+        tagline = "OLED tương phản cao, đồng hồ Dot-Matrix & widget hình học cá tính",
+        badge = "Nothing OS"
+    ),
+    NIAGARA_FLOW(
+        displayName = "Niagara Flow",
+        tagline = "Tối ưu 1 tay chuẩn công thái học, danh sách yêu thích & thanh A–Z mượt",
+        badge = "1-Hand Zen"
+    )
+}
+
+enum class BuiltInWidgetType(
+    val displayName: String,
+    val description: String,
+    val defaultColSpan: Int,
+    val defaultRowSpan: Int
+) {
+    CLOCK_HERO("Đồng hồ Flagship", "Biến hóa kiểu dáng theo từng Skin, kèm ngày và pin", 4, 2),
+    BATTERY_RING("Vòng Pin & Thiết bị", "Biểu đồ vòng Pin, Nhiệt độ °C và RAM thời gian thực", 2, 2),
+    LIVE_MEDIA("Điều khiển Nhạc", "Ảnh bìa và nút Phát/Dừng/Chuyển bài trực tiếp", 4, 1),
+    QUICK_NOTES("Ghi chú Đám mây", "Xem và đánh dấu việc cần làm ngay trên màn hình chính", 4, 2),
+    GAME_STRIP("Khởi chạy Game nhanh", "3 trò chơi gần nhất kèm cảm biến nhiệt độ máy", 4, 1),
+    CALENDAR_COUNTDOWN("Lịch & Đếm ngược", "Lịch tuần hiện tại và đếm ngược ngày sự kiện quan trọng", 4, 2),
+    WORLD_CLOCK_FOCUS("Giờ Thế giới & Thống kê", "Đồng hồ quốc tế thực và top ứng dụng dùng nhiều nhất", 4, 2),
+    QUICK_TOGGLES("Thanh Bật/Tắt nhanh", "Đèn pin thật, Wi-Fi/Internet, Bluetooth và Chế độ tối", 4, 1)
+}
+
+enum class HomeSlotKind {
+    APP,
+    FOLDER,
+    WIDGET
+}
+
+@Immutable
+data class HomeGridSlot(
+    val id: String,
+    val page: Int = 1,
+    val col: Int,
+    val row: Int,
+    val colSpan: Int = 1,
+    val rowSpan: Int = 1,
+    val kind: HomeSlotKind,
+    val refId: String
+)
+
+@Immutable
+data class WallpaperContrastState(
+    val supportsDarkText: Boolean = false,
+    val primaryColorArgb: Int = 0xFF0F172A.toInt(),
+    val secondaryColorArgb: Int = 0xFF38BDF8.toInt()
+)
+
+// ---- Kira OS Launcher 6.0 Phase 2 & Phase 3 Models ----
+
+@Immutable
+data class ActiveNotificationItem(
+    val key: String,
+    val packageName: String,
+    val title: String,
+    val text: String,
+    val timestampMs: Long,
+    val isClearable: Boolean
+)
+
+@Immutable
+data class AppShortcutItem(
+    val id: String,
+    val packageName: String,
+    val shortLabel: String,
+    val icon: ImageBitmap? = null
+)
+
+@Immutable
+data class SmartShelfBriefing(
+    val greeting: String,
+    val summary: String,
+    val actionCommandId: String = "",
+    val actionLabel: String = ""
+)
+
+@Immutable
+data class GameSessionRecord(
+    val id: String,
+    val packageName: String,
+    val gameLabel: String,
+    val startedAtMs: Long,
+    val durationMinutes: Int,
+    val startTempC: Float,
+    val endTempC: Float,
+    val startBatteryPercent: Int,
+    val endBatteryPercent: Int
+) {
+    val tempDeltaC: Float get() = endTempC - startTempC
+    val batteryDropPercent: Int get() = (startBatteryPercent - endBatteryPercent).coerceAtLeast(0)
+}
+
+// ---- Kira OS Launcher 6.5 Ultimate Models ----
+
+@Immutable
+data class CountdownEvent(
+    val id: String,
+    val title: String,
+    val targetEpochDay: Long
+) {
+    fun daysRemaining(todayEpochDay: Long): Long = targetEpochDay - todayEpochDay
+
+    fun statusBadge(todayEpochDay: Long): String {
+        val diff = daysRemaining(todayEpochDay)
+        return when {
+            diff == 0L -> "Hôm nay!"
+            diff == 1L -> "Ngày mai"
+            diff > 1L -> "Còn $diff ngày"
+            diff == -1L -> "Hôm qua"
+            else -> "Đã qua ${-diff} ngày"
+        }
+    }
+}
+
+@Keep
+@Immutable
+@IgnoreExtraProperties
+data class CloudLayoutBackup(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    val visualSkin: String = KiraVisualSkin.LIQUID_GLASS.name,
+    val gridColumns: Int = 4,
+    val iconShape: String = IconShapeStyle.SQUIRCLE.name,
+    val iconScale: Double = 1.0,
+    val showLabels: Boolean = true,
+    val glassOpacity: Double = 0.30,
+    val wallpaperId: String = "system",
+    val dockPackages: List<String> = emptyList(),
+    val slotsJson: String = "",
+    val slotCount: Int = 0,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun resolvedSkin(): KiraVisualSkin = safeEnumValueOf(visualSkin, KiraVisualSkin.LIQUID_GLASS)
+    fun resolvedIconShape(): IconShapeStyle = safeEnumValueOf(iconShape, IconShapeStyle.SQUIRCLE)
+}
+
+@Immutable
+data class AiProposedFolder(
+    val name: String,
+    val packages: List<String>
+)
+
+@Immutable
+data class AiHomeOrganizationPlan(
+    val summary: String,
+    val dockPackages: List<String>,
+    val folders: List<AiProposedFolder>
+)
+
+
+
 
